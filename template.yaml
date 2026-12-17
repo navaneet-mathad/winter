@@ -1,0 +1,442 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  Raat Basera Connect - anyone can report a person sleeping out in the cold
+  (photo, voice in Indian languages, or text). AI agents triage each report,
+  blur faces, forecast tonight's risk zones and help volunteers get people to
+  the nearest night shelter with free beds.
+
+Parameters:
+  Stage:
+    Type: String
+    Default: dev
+  BedrockModelId:
+    Type: String
+    Default: apac.amazon.nova-lite-v1:0
+    Description: >
+      Bedrock model / inference profile used by the agents. It must accept
+      images (Amazon Nova Lite does). In us-east-1 use us.amazon.nova-lite-v1:0.
+  AlertEmail:
+    Type: String
+    Default: ""
+    Description: Optional email subscribed to volunteer alerts (confirm the link SNS emails you).
+  CityName:
+    Type: String
+    Default: Delhi
+  CityLat:
+    Type: String
+    Default: "28.6139"
+  CityLng:
+    Type: String
+    Default: "77.2090"
+  ColdWaveThresholdC:
+    Type: String
+    Default: "6"
+    Description: Cold-wave mode turns on when the city temperature is at or below this value (deg C).
+
+Conditions:
+  HasAlertEmail: !Not [!Equals [!Ref AlertEmail, ""]]
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Architectures: [x86_64]
+    Timeout: 15
+    MemorySize: 256
+    Tracing: Active
+    Layers:
+      - !Ref SharedLayer
+    LoggingConfig:
+      LogFormat: JSON
+    Environment:
+      Variables:
+        REPORTS_TABLE: !Ref ReportsTable
+        SHELTERS_TABLE: !Ref SheltersTable
+        STATE_TABLE: !Ref StateTable
+        MEDIA_BUCKET: !Ref MediaBucket
+        ALERTS_TOPIC_ARN: !Ref AlertsTopic
+        CITY_NAME: !Ref CityName
+        CITY_LAT: !Ref CityLat
+        CITY_LNG: !Ref CityLng
+        COLD_WAVE_THRESHOLD_C: !Ref ColdWaveThresholdC
+        BEDROCK_MODEL_ID: !Ref BedrockModelId
+
+Resources:
+  # ------------------------------------------------------------------ shared code
+  SharedLayer:
+    Type: AWS::Serverless::LayerVersion
+    Properties:
+      ContentUri: backend/shared/
+      CompatibleRuntimes: [python3.12]
+    Metadata:
+      BuildMethod: python3.12
+
+  # ------------------------------------------------------------------ data
+  ReportsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: reportId, AttributeType: S }
+        - { AttributeName: status, AttributeType: S }
+        - { AttributeName: createdAt, AttributeType: S }
+      KeySchema:
+        - { AttributeName: reportId, KeyType: HASH }
+      GlobalSecondaryIndexes:
+        - IndexName: byStatus
+          KeySchema:
+            - { AttributeName: status, KeyType: HASH }
+            - { AttributeName: createdAt, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+      StreamSpecification:
+        StreamViewType: NEW_IMAGE
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
+
+  SheltersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: shelterId, AttributeType: S }
+      KeySchema:
+        - { AttributeName: shelterId, KeyType: HASH }
+
+  # small key/value table: cold-wave state, risk zones, latest briefing
+  StateTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: pk, AttributeType: S }
+      KeySchema:
+        - { AttributeName: pk, KeyType: HASH }
+
+  # photos, voice notes and transcripts. Private, encrypted, auto-deleted.
+  MediaBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      LifecycleConfiguration:
+        Rules:
+          - Id: delete-all-media-after-7-days
+            Status: Enabled
+            ExpirationInDays: 7
+          - Id: delete-unblurred-uploads-after-1-day
+            Status: Enabled
+            Prefix: raw/
+            ExpirationInDays: 1
+      CorsConfiguration:
+        CorsRules:
+          - AllowedMethods: [POST, GET]
+            AllowedOrigins: ["*"]
+            AllowedHeaders: ["*"]
+            MaxAge: 3000
+
+  AlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      DisplayName: Raat Basera Connect
+
+  AlertsEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasAlertEmail
+    Properties:
+      TopicArn: !Ref AlertsTopic
+      Protocol: email
+      Endpoint: !Ref AlertEmail
+
+  # ------------------------------------------------------------------ auth
+  VolunteerUserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: !Sub raat-basera-volunteers-${Stage}
+      UsernameAttributes: [email]
+      AutoVerifiedAttributes: [email]
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 8
+          RequireLowercase: true
+          RequireNumbers: true
+          RequireSymbols: false
+          RequireUppercase: false
+
+  VolunteerUserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref VolunteerUserPool
+      GenerateSecret: false
+      ExplicitAuthFlows:
+        - ALLOW_USER_SRP_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+
+  # ------------------------------------------------------------------ API
+  HttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: !Ref Stage
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 20
+        ThrottlingRateLimit: 10
+      CorsConfiguration:
+        AllowOrigins: ["*"]
+        AllowHeaders: [Content-Type, Authorization]
+        AllowMethods: [GET, POST, PATCH, OPTIONS]
+      Auth:
+        Authorizers:
+          VolunteerJwt:
+            IdentitySource: $request.header.Authorization
+            JwtConfiguration:
+              issuer: !Sub https://cognito-idp.${AWS::Region}.amazonaws.com/${VolunteerUserPool}
+              audience:
+                - !Ref VolunteerUserPoolClient
+
+  PublicApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: backend/api/
+      Handler: public.handler
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref ReportsTable }
+        - DynamoDBReadPolicy: { TableName: !Ref SheltersTable }
+        - DynamoDBReadPolicy: { TableName: !Ref StateTable }
+        - S3WritePolicy: { BucketName: !Ref MediaBucket }
+      Events:
+        CreateUpload:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /uploads
+            Method: POST
+        CreateReport:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /reports
+            Method: POST
+        TrackReport:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /track/{id}
+            Method: GET
+        ListShelters:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /shelters
+            Method: GET
+        GetColdWave:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /coldwave
+            Method: GET
+        GetStats:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /stats
+            Method: GET
+        GetBriefing:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /briefing
+            Method: GET
+
+  VolunteerApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: backend/api/
+      Handler: volunteer.handler
+      Environment:
+        Variables:
+          BRIEFING_FUNCTION: !Ref BriefingFunction
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref ReportsTable }
+        - DynamoDBCrudPolicy: { TableName: !Ref SheltersTable }
+        - S3ReadPolicy: { BucketName: !Ref MediaBucket }
+        - LambdaInvokePolicy: { FunctionName: !Ref BriefingFunction }
+      Events:
+        ListReports:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /reports
+            Method: GET
+            Auth:
+              Authorizer: VolunteerJwt
+        UpdateReport:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /reports/{id}
+            Method: PATCH
+            Auth:
+              Authorizer: VolunteerJwt
+        ShelterCodes:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /shelters/codes
+            Method: GET
+            Auth:
+              Authorizer: VolunteerJwt
+        RunBriefing:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /briefing
+            Method: POST
+            Auth:
+              Authorizer: VolunteerJwt
+
+  # ------------------------------------------------------------------ Agent 1: triage
+  # New report -> blur faces (Rekognition) -> transcribe voice (Transcribe)
+  # -> Strands agent on Bedrock looks at photo + words + live temperature
+  # -> urgency, reason, shelter -> alert volunteers (SNS)
+  TriageFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: backend/triage/
+      Handler: handler.handler
+      Timeout: 180
+      MemorySize: 1024
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref ReportsTable }
+        - DynamoDBReadPolicy: { TableName: !Ref SheltersTable }
+        - S3CrudPolicy: { BucketName: !Ref MediaBucket }
+        - SNSPublishMessagePolicy: { TopicName: !GetAtt AlertsTopic.TopicName }
+        - Statement:
+            - Effect: Allow
+              Action:
+                - bedrock:InvokeModel
+                - bedrock:InvokeModelWithResponseStream
+                - rekognition:DetectFaces
+                - transcribe:StartTranscriptionJob
+                - transcribe:GetTranscriptionJob
+              Resource: "*"
+      Events:
+        NewReport:
+          Type: DynamoDB
+          Properties:
+            Stream: !GetAtt ReportsTable.StreamArn
+            StartingPosition: LATEST
+            BatchSize: 1
+            ParallelizationFactor: 5
+            MaximumRetryAttempts: 1
+            FilterCriteria:
+              Filters:
+                - Pattern: '{"eventName": ["INSERT"], "dynamodb": {"NewImage": {"status": {"S": ["open"]}}}}'
+
+  # ------------------------------------------------------------------ Agent 2: tonight's briefing
+  BriefingFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: backend/briefing/
+      Handler: handler.handler
+      Timeout: 120
+      MemorySize: 1024
+      Policies:
+        - DynamoDBReadPolicy: { TableName: !Ref ReportsTable }
+        - DynamoDBReadPolicy: { TableName: !Ref SheltersTable }
+        - DynamoDBCrudPolicy: { TableName: !Ref StateTable }
+        - SNSPublishMessagePolicy: { TopicName: !GetAtt AlertsTopic.TopicName }
+        - Statement:
+            - Effect: Allow
+              Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
+              Resource: "*"
+      Events:
+        EveryEvening:
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: cron(0 18 * * ? *)
+            ScheduleExpressionTimezone: Asia/Kolkata
+
+  # ------------------------------------------------------------------ cold-wave watcher
+  ColdWaveFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: backend/coldwave/
+      Handler: handler.handler
+      Timeout: 20
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref StateTable }
+        - SNSPublishMessagePolicy: { TopicName: !GetAtt AlertsTopic.TopicName }
+      Events:
+        Every30Minutes:
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: rate(30 minutes)
+
+  # ------------------------------------------------------------------ observability
+  OpsDashboard:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: !Sub raat-basera-${Stage}
+      DashboardBody: !Sub |
+        {
+          "widgets": [
+            {"type":"metric","x":0,"y":0,"width":12,"height":6,
+             "properties":{"title":"Lambda invocations","region":"${AWS::Region}","stat":"Sum","period":300,
+              "metrics":[["AWS/Lambda","Invocations","FunctionName","${PublicApiFunction}"],
+                         ["...","${VolunteerApiFunction}"],["...","${TriageFunction}"],
+                         ["...","${BriefingFunction}"],["...","${ColdWaveFunction}"]]}},
+            {"type":"metric","x":12,"y":0,"width":12,"height":6,
+             "properties":{"title":"Lambda errors","region":"${AWS::Region}","stat":"Sum","period":300,
+              "metrics":[["AWS/Lambda","Errors","FunctionName","${PublicApiFunction}"],
+                         ["...","${VolunteerApiFunction}"],["...","${TriageFunction}"],
+                         ["...","${BriefingFunction}"],["...","${ColdWaveFunction}"]]}},
+            {"type":"metric","x":0,"y":6,"width":12,"height":6,
+             "properties":{"title":"Report -> triage time (agent duration p50/p90)","region":"${AWS::Region}","period":300,
+              "metrics":[["AWS/Lambda","Duration","FunctionName","${TriageFunction}",{"stat":"p50"}],
+                         ["...",{"stat":"p90"}]]}},
+            {"type":"metric","x":12,"y":6,"width":12,"height":6,
+             "properties":{"title":"API requests / 5xx","region":"${AWS::Region}","stat":"Sum","period":300,
+              "metrics":[["AWS/ApiGateway","Count","ApiId","${HttpApi}"],["AWS/ApiGateway","5xx","ApiId","${HttpApi}"]]}}
+          ]
+        }
+
+  TriageErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Triage agent Lambda is failing
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions: [{ Name: FunctionName, Value: !Ref TriageFunction }]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 3
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertsTopic]
+
+Outputs:
+  ApiUrl:
+    Value: !Sub https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com/${Stage}
+  UserPoolId:
+    Value: !Ref VolunteerUserPool
+  UserPoolClientId:
+    Value: !Ref VolunteerUserPoolClient
+  SheltersTableName:
+    Value: !Ref SheltersTable
+  ReportsTableName:
+    Value: !Ref ReportsTable
+  StateTableName:
+    Value: !Ref StateTable
+  ColdWaveFunctionName:
+    Value: !Ref ColdWaveFunction
+  BriefingFunctionName:
+    Value: !Ref BriefingFunction
+  Region:
+    Value: !Ref AWS::Region
