@@ -43,6 +43,9 @@ someone at risk but don't know whom to tell, and volunteers don't know where to 
 | 📊 | Live impact counter per city: reported, sheltered, volunteers on the way, free beds | DynamoDB GSI |
 | 🇮🇳 | 79 cities, searchable city picker, reports auto-assigned to the nearest city | `backend/shared/cities.json` |
 | 🪟 | Glassmorphism UI: frosted navbar, footer and phone tab bar over a moving aurora with snowfall | React + CSS `backdrop-filter` |
+| 🗣️ | **13 languages** (English, Hindi, Bengali, Marathi, Telugu, Tamil, Gujarati, Urdu with right-to-left, Kannada, Odia, Malayalam, Punjabi, Assamese); voice notes transcribed in 11 | `frontend/src/locales.js`, Transcribe |
+| 🔤 | Type: **Anek** (Ek Type, one design across 10 Indian scripts) for headings, **Atkinson Hyperlegible** (Braille Institute, for low vision) and **Noto Sans** for body. Self-hosted: no third-party requests, only the chosen script downloads | `@fontsource/*` |
+| 🎨 | Palette: Midnight Neon night (#0F172A, cyan #22D3EE for cold, violet #7C3AED for AI only) with amber #F59E0B for every action | `styles.css` |
 | 🔭 | Ops dashboard + alarm when the triage agent fails | **CloudWatch**, X-Ray tracing |
 | 🧱 | Whole backend is infrastructure-as-code, one command to deploy | **AWS SAM** |
 | 🌐 | Mobile-first web app, Hindi/English UI | **AWS Amplify Hosting** |
@@ -175,6 +178,8 @@ cfn-lint template.yaml
 ## Honest limitations / next steps
 * **Shelter data is sample data.** Next: live capacity from city shelter boards (e.g. DUSIB) or shelter staff updating beds in-app.
 * Alerts are email (SNS). SMS in India needs DLT registration. Next: WhatsApp / SMS once registered.
+* Translations are machine-assisted: each language should be reviewed by a native speaker before real use.
+  The volunteer dashboard is English-only for now.
 * Anyone can sign up as a volunteer in this demo. Next: Cognito groups with NGO approval.
 * Next: Telegram/WhatsApp reporting, offline queueing, more Indian languages, real shelter data per city.
 
@@ -183,6 +188,7 @@ cfn-lint template.yaml
 ## Credits and licences
 * Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL), map library [Leaflet](https://leafletjs.com) (BSD-2).
 * Weather and forecasts by [Open-Meteo.com](https://open-meteo.com) (CC BY 4.0).
+* Fonts (SIL Open Font License): Anek by Ek Type, Atkinson Hyperlegible by the Braille Institute, Noto by Google.
 * Libraries: React, Vite, react-leaflet, AWS Amplify JS + UI, html5-qrcode (Apache-2.0), qrcode (MIT),
   Strands Agents (Apache-2.0), Pillow (HPND), boto3 (Apache-2.0).
 

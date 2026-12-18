@@ -126,7 +126,7 @@ export default function Report() {
         })
       }, 1000)
     } catch {
-      setError('Microphone not available. Please type instead.')
+      setError(t('micUnavailable'))
     }
   }
 

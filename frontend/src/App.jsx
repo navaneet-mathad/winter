@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { HashRouter, Link, NavLink, Route, Routes } from 'react-router-dom'
-import { LangProvider, useLang } from './i18n.jsx'
+import { LangProvider, LanguagePicker, useLang } from './i18n.jsx'
 import { DEMO } from './api.js'
 import { CITIES, CityPicker, CityProvider } from './city.jsx'
 import Home from './pages/Home.jsx'
@@ -35,7 +35,6 @@ function NavLinks({ className }) {
 }
 
 function Header() {
-  const { lang, toggle, t } = useLang()
   const [scrolled, setScrolled] = useState(false)
   useEffect(() => {
     const on = () => setScrolled(window.scrollY > 8)
@@ -58,9 +57,7 @@ function Header() {
 
         <div className="nav-tools">
           <CityPicker />
-          <button className="glass-chip lang" onClick={toggle} aria-label="Switch language">
-            {lang === 'en' ? 'हिं' : 'EN'}
-          </button>
+          <LanguagePicker />
         </div>
       </nav>
       {DEMO && <div className="demo-pill glass">Demo preview · sample data · nothing is sent</div>}
@@ -76,11 +73,11 @@ function Footer() {
       <div className="footer glass">
         <div className="footer-brand">
           <div className="brand"><span className="brand-mark sm" aria-hidden>⌂</span> Raat Basera <b>Connect</b></div>
-          <p>{t('tagline')} Live in {CITIES.length} cities across {states} states and union territories.</p>
-          <p className="sos">Unconscious or injured? Call <a href="tel:112">112</a> (112) first.</p>
+          <p>{t('tagline')} {t('footerLive', { n: CITIES.length, s: states })}</p>
+          <p className="sos"><a href="tel:112">{t('footerSos')}</a> <span dir="ltr">(112)</span></p>
         </div>
         <div className="footer-col">
-          <h4>Use it</h4>
+          <h4>{t('useIt')}</h4>
           <Link to="/report">{t('reportCta')}</Link>
           <Link to="/risk">{t('riskCta')}</Link>
           <Link to="/volunteer">{t('volunteerCta')}</Link>

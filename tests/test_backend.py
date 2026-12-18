@@ -179,6 +179,10 @@ def test_rules_cover_hindi():
     assert triage.rule_triage("बच्चा ठंड में, कंबल नहीं", 12)["urgency"] == 4
     assert triage.rule_triage("person sleeping", 15)["urgency"] == 2
     assert triage.rule_triage("", None)["urgency"] == 2
+    assert triage.transcribe_languages("ta") == ["ta-IN", "hi-IN", "en-IN"]
+    assert triage.transcribe_languages("hi") == ["hi-IN", "en-IN"]
+    assert triage.transcribe_languages("ur") == ["hi-IN", "en-IN"]
+    assert triage.transcribe_languages("as") == ["bn-IN", "hi-IN", "en-IN"]
 
 
 def test_briefing_and_coldwave(aws, monkeypatch):
@@ -215,3 +219,17 @@ def test_city_lists_match():
     import rbc_common
     assert rbc_common.nearest_city(34.15, 77.58)["id"] == "leh"
     assert rbc_common.nearest_city(12.97, 77.59)["id"] == "bengaluru"
+
+
+def test_every_language_has_every_string():
+    import re
+    src = open(os.path.join(ROOT, "frontend/src/locales.js"), encoding="utf-8").read()
+    blocks = re.split(r"\n  (\w\w): \{\n", src.split("export const STRINGS")[1])[1:]
+    langs = dict(zip(blocks[0::2], blocks[1::2]))
+    keys = lambda body: set(re.findall(r"(?:^|[\s,])(\w+): ['\"]", body))
+    en = keys(langs["en"])
+    assert len(langs) == 13 and len(en) > 60
+    for code, body in langs.items():
+        assert keys(body) == en, (code, en ^ keys(body))
+        for ph in ["{city}", "{t}"]:
+            assert ph in body, (code, ph)

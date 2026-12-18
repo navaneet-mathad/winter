@@ -49,12 +49,9 @@ export default function Home() {
       )}
 
       <section className="card how">
-        <h3>How it works</h3>
+        <h3>{t('howTitle')}</h3>
         <ol>
-          <li><b>You report</b> with a photo, your voice (Hindi, English, Tamil, Telugu) or a few words.</li>
-          <li><b>AI triage agent</b> blurs faces, checks the live temperature, reads the photo and your words, and sets urgency.</li>
-          <li><b>Volunteers</b> nearby are alerted, accept the report and pick the person up.</li>
-          <li><b>QR check-in</b> at the shelter door confirms the person is safe, and the bed count updates.</li>
+          {['how1', 'how2', 'how3', 'how4'].map((k) => <li key={k}>{t(k)}</li>)}
         </ol>
       </section>
     </>

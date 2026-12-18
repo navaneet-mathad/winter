@@ -2,15 +2,17 @@ import { Circle, CircleMarker, MapContainer, Popup, TileLayer, Tooltip } from 'r
 import { api, inCity, timeAgo } from '../api.js'
 import { useCity } from '../city.jsx'
 import { RISK_COLORS, TILE_ATTR, TILE_URL, usePoll } from '../components/common.jsx'
+import { useLang } from '../i18n.jsx'
 
 export function BriefingCard({ briefing }) {
+  const { t } = useLang()
   if (!briefing?.headline) {
-    return <div className="card muted">No briefing yet. It is generated every evening at 6 PM.</div>
+    return <div className="card muted">{t('noBriefing')}</div>
   }
   return (
     <div className="card briefing">
       <div className="briefing-meta">
-        <span className="badge badge-ai">{briefing.source === 'agent' ? 'AI briefing agent' : 'Rule-based plan'}</span>
+        <span className={briefing.source === 'agent' ? 'badge badge-ai' : 'badge badge-muted'}>{briefing.source === 'agent' ? 'AI briefing agent' : 'Rule-based plan'}</span>
         <span className="muted small">{timeAgo(briefing.generatedAt)}</span>
       </div>
       <h3>{briefing.headline}</h3>
@@ -65,21 +67,21 @@ export function RiskLayers({ zones = [], shelters = [] }) {
 }
 
 export default function RiskMap() {
+  const { t } = useLang()
   const { city } = useCity()
   const briefing = usePoll(() => api.get(inCity('/briefing', city)), 60000, [city.id])
   const shelters = usePoll(() => api.get(inCity('/shelters', city)), 60000, [city.id])
   const b = briefing.data?.city === city.id ? briefing.data : null
   return (
     <div>
-      <h2>Tonight's risk map · {city.name}</h2>
+      <h2>{t('riskTitle')} · {city.name}</h2>
       <p className="muted">
-        Zones are scored from tonight's forecast low, where people were found in the last 7 days,
-        and free shelter beds nearby. Blue dots are shelters.
-        {b?.cityMinTempC != null && <> Coldest forecast tonight: <b>{Number(b.cityMinTempC).toFixed(1)}°C</b>.</>}
+        {t('riskIntro')}
+        {b?.cityMinTempC != null && <> <b className="ice">{t('coldestTonight', { t: Number(b.cityMinTempC).toFixed(1) })}</b></>}
       </p>
       <div className="legend">
         {Object.entries(RISK_COLORS).map(([k, c]) => (
-          <span key={k}><i style={{ background: c }} /> {k}</span>
+          <span key={k}><i style={{ background: c }} /> {t(k)}</span>
         ))}
       </div>
       <div className="map-large">

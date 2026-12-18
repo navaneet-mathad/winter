@@ -3,8 +3,8 @@
 Runs for every new report (DynamoDB Stream INSERT with status=open):
   1. Privacy first: Amazon Rekognition finds faces in the photo and we blur them.
      Only the blurred copy is kept; the raw upload is deleted.
-  2. Voice notes are transcribed by Amazon Transcribe (Hindi / English / Tamil / Telugu,
-     language detected automatically).
+  2. Voice notes are transcribed by Amazon Transcribe in 11 Indian languages. The reporter's
+     app language is tried first, alongside Hindi and Indian English, and Transcribe picks.)
   3. A Strands agent on Amazon Bedrock looks at the blurred photo, the reporter's words
      and the live temperature (tool), picks the nearest shelter with free beds (tool),
      and returns urgency 1-5 + a one-line reason.
@@ -27,7 +27,17 @@ from rbc_common import (
     reports_table, scan_all, shelters_table, to_ddb,
 )
 
-TRANSCRIBE_LANGUAGES = os.environ.get("TRANSCRIBE_LANGUAGES", "hi-IN,en-IN,ta-IN,te-IN").split(",")
+# App language -> Amazon Transcribe batch language. Urdu and Assamese have no Indian batch model,
+# so they fall back to the closest spoken language (Hindustani -> hi-IN, Assamese -> bn-IN).
+VOICE_LANG = {"en": "en-IN", "hi": "hi-IN", "bn": "bn-IN", "mr": "mr-IN", "te": "te-IN", "ta": "ta-IN",
+              "gu": "gu-IN", "kn": "kn-IN", "ml": "ml-IN", "pa": "pa-IN", "or": "or-IN",
+              "ur": "hi-IN", "as": "bn-IN"}
+
+
+def transcribe_languages(ui_language: str) -> list[str]:
+    """Language options for identification: the reporter's own language first, then Hindi and English."""
+    first = VOICE_LANG.get((ui_language or "en")[:2], "hi-IN")
+    return list(dict.fromkeys([first, "hi-IN", "en-IN"]))
 _deser = TypeDeserializer()
 _SHELTERS: list[dict] = []  # loaded once per invocation, read by the agent's tool
 
@@ -65,7 +75,7 @@ def triage_report(report: dict) -> dict:
     # 2. voice -> text
     if report.get("audioKey"):
         try:
-            text, lang = transcribe(rid, report["audioKey"])
+            text, lang = transcribe(rid, report["audioKey"], report.get("uiLanguage", "en"))
             if text:
                 updates.update({"transcript": text, "transcriptLanguage": lang})
         except Exception as exc:
@@ -185,7 +195,7 @@ def blur_faces(rid: str, raw_key: str) -> tuple[bytes, int, str]:
 
 
 # ====================================================================== voice: Amazon Transcribe
-def transcribe(rid: str, audio_key: str, max_wait_s: int = 100) -> tuple[str, str]:
+def transcribe(rid: str, audio_key: str, ui_language: str = "en", max_wait_s: int = 100) -> tuple[str, str]:
     bucket = os.environ["MEDIA_BUCKET"]
     tr = client("transcribe")
     job = f"rbc-{rid}"
@@ -196,7 +206,7 @@ def transcribe(rid: str, audio_key: str, max_wait_s: int = 100) -> tuple[str, st
             Media={"MediaFileUri": f"s3://{bucket}/{audio_key}"},
             MediaFormat=ext,
             IdentifyLanguage=True,
-            LanguageOptions=TRANSCRIBE_LANGUAGES,
+            LanguageOptions=transcribe_languages(ui_language),
             OutputBucketName=bucket,
             OutputKey=f"transcripts/{rid}.json",
         )
@@ -222,7 +232,7 @@ def transcribe(rid: str, audio_key: str, max_wait_s: int = 100) -> tuple[str, st
 # ====================================================================== AI: Strands agent on Bedrock
 SYSTEM_PROMPT = """You are the triage agent for Raat Basera Connect, a cold-wave rescue service
 in India. A member of the public has reported a person who may be sleeping outside in the cold.
-You receive their words (possibly Hindi, Hinglish, Tamil or Telugu) and sometimes a photo in
+You receive their words (in any Indian language, or a mix such as Hinglish) and sometimes a photo in
 which faces are already blurred.
 
 Steps:
