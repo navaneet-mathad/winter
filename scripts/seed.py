@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Load SAMPLE shelters and risk zones for Delhi into the deployed stack.
+"""Load SAMPLE shelters and risk zones for all 79 Indian cities into the deployed stack.
 
-All shelter names, capacities and codes are made up for the demo and are marked
-isSampleData=true. Locations are approximate areas where night shelters commonly operate.
+Delhi gets 20 shelters at areas where night shelters commonly operate. Every other city gets
+5 generic sample shelters and 5 zones (central, north, south, east, west) around its centre.
+All names, capacities and codes are made up for the demo and are marked isSampleData=true.
 
 Usage:
   python scripts/seed.py --stack raat-basera --region ap-south-1
@@ -12,6 +13,8 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import json
+import os
 import random
 import secrets
 import uuid
@@ -58,6 +61,23 @@ ZONES = [
 ]
 
 
+CITIES = json.load(open(os.path.join(os.path.dirname(__file__), "..", "backend", "shared", "cities.json"),
+                       encoding="utf-8"))
+DIRS = [("Central", 0, 0), ("North", 0.045, 0), ("South", -0.045, 0), ("East", 0, 0.05), ("West", 0, -0.05)]
+
+
+def city_layout(city: dict, rng: random.Random):
+    """Generic sample shelters + zones around a city's centre (everything except Delhi)."""
+    shelters, zones = [], []
+    for i, (label, dlat, dlng) in enumerate(DIRS, 1):
+        lat, lng = city["lat"] + dlat, city["lng"] + dlng
+        zones.append((f"{city['id']}-{label.lower()}", f"{label} {city['name']}", lat, lng))
+        cap = rng.choice([30, 40, 50, 60, 80])
+        shelters.append((f"{city['id']}-{i:02d}", f"{label} {city['name']} shelter", f"{label} {city['name']}",
+                         round(lat + rng.uniform(-0.008, 0.008), 5), round(lng + rng.uniform(-0.008, 0.008), 5), cap))
+    return shelters, zones
+
+
 def outputs(stack: str, region: str) -> dict:
     cfn = boto3.client("cloudformation", region_name=region)
     out = cfn.describe_stacks(StackName=stack)["Stacks"][0]["Outputs"]
@@ -82,26 +102,29 @@ def main() -> None:
     reports = ddb.Table(out["ReportsTableName"])
     rng = random.Random(42)
 
+    n_shelters = n_zones = 0
     with shelters.batch_writer() as bw:
-        for i, (name, area, lat, lng, cap) in enumerate(SHELTERS, 1):
-            bw.put_item(Item={
-                "shelterId": f"dl-{i:02d}",
-                "name": f"{name} (sample)",
-                "area": area,
-                "lat": d(lat), "lng": d(lng),
-                "capacity": cap,
-                "occupied": int(cap * rng.uniform(0.55, 0.97)),
-                "checkinCode": secrets.token_hex(3).upper(),
-                "isSampleData": True,
-            })
-    print(f"Loaded {len(SHELTERS)} sample shelters")
-
-    state.put_item(Item={"pk": "zones", "zones": [
-        {"zoneId": z, "name": n, "lat": d(la), "lng": d(lo)} for z, n, la, lo in ZONES]})
-    print(f"Loaded {len(ZONES)} risk zones")
+        for city in CITIES:
+            if city["id"] == "delhi":
+                rows = [(f"dl-{i:02d}", n, a, la, lo, c) for i, (n, a, la, lo, c) in enumerate(SHELTERS, 1)]
+                zones = ZONES
+            else:
+                rows, zones = city_layout(city, rng)
+            for sid, name, area, lat, lng, cap in rows:
+                bw.put_item(Item={
+                    "shelterId": sid, "city": city["id"], "name": f"{name} (sample)", "area": area,
+                    "lat": d(lat), "lng": d(lng), "capacity": cap,
+                    "occupied": int(cap * rng.uniform(0.55, 0.97)),
+                    "checkinCode": secrets.token_hex(3).upper(), "isSampleData": True,
+                })
+                n_shelters += 1
+            state.put_item(Item={"pk": f"zones#{city['id']}", "city": city["id"], "zones": [
+                {"zoneId": z, "name": n, "lat": d(la), "lng": d(lo)} for z, n, la, lo in zones]})
+            n_zones += len(zones)
+    print(f"Loaded {n_shelters} sample shelters and {n_zones} risk zones across {len(CITIES)} cities")
 
     if args.demo_history:
-        # Weighted so the river-bank and station zones show up as hotspots.
+        # Delhi only. Weighted so the river-bank and station zones show up as hotspots.
         weights = [6, 9, 5, 5, 2, 6, 3, 2, 2, 1]
         now = datetime.now(timezone.utc)
         with reports.batch_writer() as bw:
@@ -110,6 +133,7 @@ def main() -> None:
                 created = now - timedelta(days=rng.uniform(1, 7), hours=rng.uniform(0, 6))
                 bw.put_item(Item={
                     "reportId": str(uuid.uuid4()),
+                    "city": "delhi",
                     "status": "at_shelter",  # closed, so the triage agent ignores it
                     "lat": d(round(lat + rng.uniform(-0.01, 0.01), 5)),
                     "lng": d(round(lng + rng.uniform(-0.01, 0.01), 5)),

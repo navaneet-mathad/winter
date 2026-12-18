@@ -23,7 +23,7 @@ from boto3.dynamodb.types import TypeDeserializer
 from botocore.exceptions import ClientError
 
 from rbc_common import (
-    client, current_temperature, log, nearest_shelters, now_iso, publish_alert,
+    CITY_BY_ID, client, current_temperature, log, nearest_shelters, now_iso, publish_alert,
     reports_table, scan_all, shelters_table, to_ddb,
 )
 
@@ -109,8 +109,9 @@ def triage_report(report: dict) -> dict:
 
     # 5. alert volunteers
     maps = f"https://www.google.com/maps?q={lat:.5f},{lng:.5f}"
+    city = CITY_BY_ID.get(report.get("city", ""), {}).get("name", "")
     publish_alert(
-        f"[Urgency {updates['urgency']}/5] Person in the cold needs help",
+        f"[Urgency {updates['urgency']}/5] {city + ': ' if city else ''}person in the cold needs help",
         "\n".join([
             f"Urgency: {updates['urgency']}/5 - {updates['urgencyReason']}",
             f"Situation: {updates['summary']}",

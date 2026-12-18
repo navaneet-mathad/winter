@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { MapContainer, Marker, TileLayer, useMap, useMapEvents } from 'react-leaflet'
-import { api, CITY_CENTER, myReports, uploadMedia } from '../api.js'
+import { api, myReports, uploadMedia } from '../api.js'
+import { nearestCity, useCity } from '../city.jsx'
 import { pinIcon, TILE_ATTR, TILE_URL } from '../components/common.jsx'
 import { useLang } from '../i18n.jsx'
 
@@ -48,6 +49,7 @@ function ClickToPlace({ onPick }) {
 
 export default function Report() {
   const { t, lang } = useLang()
+  const { city, setCity } = useCity()
   const navigate = useNavigate()
   const [pos, setPos] = useState(null)
   const [gps, setGps] = useState('locating')
@@ -71,6 +73,7 @@ export default function Report() {
     navigator.geolocation.getCurrentPosition(
       (p) => {
         setPos([p.coords.latitude, p.coords.longitude])
+        setCity(nearestCity(p.coords.latitude, p.coords.longitude).id)
         setGps('ok')
       },
       () => setGps('fail'),
@@ -165,7 +168,7 @@ export default function Report() {
           {gps === 'locating' ? t('locating') : gps === 'ok' ? t('locationOk') : t('locationFail')}
         </p>
         <div className="map-small">
-          <MapContainer center={pos || CITY_CENTER} zoom={pos ? 17 : 12} scrollWheelZoom={false}>
+          <MapContainer key={pos ? 'gps' : city.id} center={pos || [city.lat, city.lng]} zoom={pos ? 17 : 12} scrollWheelZoom={false}>
             <TileLayer url={TILE_URL} attribution={TILE_ATTR} />
             <Recenter pos={gps === 'ok' ? pos : null} />
             <ClickToPlace onPick={setPos} />

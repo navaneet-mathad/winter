@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
-import { api } from '../api.js'
+import { api, inCity } from '../api.js'
+import { useCity } from '../city.jsx'
 import { useLang } from '../i18n.jsx'
 
 /** Call `fn` now and every `ms`. Returns { data, error, reload }. */
@@ -29,19 +30,21 @@ export function usePoll(fn, ms, deps = []) {
 
 export function ColdWaveBanner() {
   const { t } = useLang()
-  const { data } = usePoll(() => api.get('/coldwave'), 60000)
-  if (!data?.isActive) return null
+  const { city } = useCity()
+  const { data } = usePoll(() => api.get(inCity('/coldwave', city)), 60000, [city.id])
+  if (!data?.isActive || data.city !== city.id) return null
   return (
     <div className="coldwave" role="alert">
       <span className="coldwave-icon" aria-hidden>❄</span>
-      <span>{t('coldWaveOn', { t: Number(data.tempC).toFixed(1), city: data.city })}</span>
+      <span>{t('coldWaveOn', { t: Number(data.tempC).toFixed(1), city: city.name })}</span>
     </div>
   )
 }
 
 export function ImpactCounter() {
   const { t } = useLang()
-  const { data } = usePoll(() => api.get('/stats'), 20000)
+  const { city } = useCity()
+  const { data } = usePoll(() => api.get(inCity('/stats', city)), 20000, [city.id])
   const cells = [
     ['reportedLast24h', 'reported'],
     ['shelteredLast24h', 'sheltered'],

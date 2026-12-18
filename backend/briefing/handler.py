@@ -1,6 +1,9 @@
-"""Agent 2 - Tonight's Risk Map + briefing.
+"""Agent 2 - Tonight's Risk Map + briefing, for every Indian city in cities.json.
 
-Runs every evening at 18:00 IST (EventBridge Scheduler) or on demand from the volunteer app.
+Runs every evening at 18:00 IST (EventBridge Scheduler) for all cities, or on demand for one
+city from the volunteer app. On the nightly run the Bedrock agent writes the plan for the
+coldest cities (forecast low <= AI_MAX_TEMP_C, at most AI_MAX_CITIES); other cities get a
+rule-based plan, which keeps cost and run time low.
   1. Scores each city zone for tonight: forecast minimum temperature (Open-Meteo),
      reports in the last 7 days, free beds nearby.
   2. A Strands agent on Amazon Bedrock reads those numbers through tools and writes a
@@ -14,49 +17,75 @@ import os
 from boto3.dynamodb.conditions import Attr
 
 from rbc_common import (
-    free_beds, haversine_km, iso_hours_ago, log, now_iso, publish_alert, reports_table,
-    scan_all, shelters_table, state_table, to_ddb, tonight_min_temperatures,
+    CITY_BY_ID, free_beds, haversine_km, iso_hours_ago, log, now_iso, publish_alert,
+    reports_table, scan_all, shelters_table, state_key, state_table, to_ddb,
+    tonight_min_temperatures,
 )
+
+AI_MAX_TEMP_C = float(os.environ.get("AI_MAX_TEMP_C", "9"))
+AI_MAX_CITIES = int(os.environ.get("AI_MAX_CITIES", "8"))
 
 ZONE_RADIUS_KM = 2.5
 SHELTER_RADIUS_KM = 3.0
 
 
 def handler(event, _context):
-    zones = compute_zone_risks()
+    event = event or {}
+    if event.get("city"):  # on demand, one city, always try the agent
+        return {"ok": True, "cities": [run_city(event["city"], event.get("requestedBy", "volunteer"), True)]}
+
+    # Nightly run: all cities that have zones. Risk scores first, then AI for the coldest.
+    city_ids = sorted(item["pk"].split("#", 1)[1] for item in scan_all(
+        state_table(), FilterExpression=Attr("pk").begins_with("zones#"), ProjectionExpression="pk"))
+    shared = {"shelters": scan_all(shelters_table()),
+              "recent": scan_all(reports_table(), FilterExpression=Attr("createdAt").gte(iso_hours_ago(24 * 7)),
+                                 ProjectionExpression="lat, lng")}
+    scored = {cid: compute_zone_risks(cid, shared) for cid in city_ids if cid in CITY_BY_ID}
+    cold = sorted((min([z["tonightMinC"] for z in zs if z["tonightMinC"] is not None] or [99]), cid)
+                  for cid, zs in scored.items())
+    ai_cities = {cid for t, cid in cold[:AI_MAX_CITIES] if t <= AI_MAX_TEMP_C}
+    done = [run_city(cid, "schedule", cid in ai_cities, zones) for cid, zones in scored.items()]
+    log("nightly briefings saved", cities=len(done), ai=len(ai_cities))
+    return {"ok": True, "cities": done}
+
+
+def run_city(city_id: str, requested_by: str, use_ai: bool, zones: list[dict] | None = None) -> str:
+    city = CITY_BY_ID[city_id]
+    zones = zones if zones is not None else compute_zone_risks(city_id)
     if not zones:
-        log("no zones configured - run scripts/seed.py")
-        return {"ok": False, "reason": "no zones"}
+        log("no zones for city - run scripts/seed.py", city=city_id)
+        return city_id
 
     briefing = None
-    if os.environ.get("BEDROCK_MODEL_ID"):
+    if use_ai and os.environ.get("BEDROCK_MODEL_ID"):
         try:
-            briefing = ai_briefing(zones)
+            briefing = ai_briefing(zones, city_id)
             briefing["source"] = "agent"
         except Exception as exc:
-            log("briefing agent failed, using rules", error=repr(exc))
+            log("briefing agent failed, using rules", city=city_id, error=repr(exc))
     if briefing is None:
         briefing = rule_briefing(zones)
         briefing["source"] = "rules"
 
     temps = [z["tonightMinC"] for z in zones if z["tonightMinC"] is not None]
     item = {
-        "pk": "briefing",
-        "city": os.environ.get("CITY_NAME", ""),
+        "pk": state_key("briefing", city_id),
+        "city": city_id,
+        "cityName": city["name"],
         "generatedAt": now_iso(),
-        "requestedBy": (event or {}).get("requestedBy", "schedule"),
+        "requestedBy": requested_by,
         "cityMinTempC": min(temps) if temps else None,
         "zones": zones,
         **briefing,
     }
     state_table().put_item(Item=to_ddb(item))
 
-    lines = [briefing["headline"], "", briefing["summary"], ""]
-    for a in briefing["actions"]:
-        lines.append(f"- {a['zone']}: {a['volunteers']} volunteer(s) by {a['by']} - {a['why']}")
-    publish_alert(f"Tonight's plan: {briefing['headline']}", "\n".join(lines))
-    log("briefing saved", source=briefing["source"], zones=len(zones))
-    return {"ok": True}
+    if briefing["source"] == "agent" or any(z["riskLevel"] == "high" for z in zones):
+        lines = [briefing["headline"], "", briefing["summary"], ""]
+        for a in briefing["actions"]:
+            lines.append(f"- {a['zone']}: {a['volunteers']} volunteer(s) by {a['by']} - {a['why']}")
+        publish_alert(f"{city['name']} tonight: {briefing['headline']}", "\n".join(lines))
+    return city_id
 
 
 # ------------------------------------------------------------------ risk scoring (deterministic)
@@ -76,14 +105,18 @@ def level(score: int) -> str:
     return "high" if score >= 60 else "medium" if score >= 35 else "low"
 
 
-def compute_zone_risks() -> list[dict]:
-    zones = (state_table().get_item(Key={"pk": "zones"}).get("Item") or {}).get("zones", [])
+def compute_zone_risks(city_id: str, shared: dict | None = None) -> list[dict]:
+    item = state_table().get_item(Key={"pk": state_key("zones", city_id)}).get("Item") or {}
+    zones = item.get("zones", [])
     if not zones:
         return []
     zones = [{**z, "lat": float(z["lat"]), "lng": float(z["lng"])} for z in zones]
-    shelters = scan_all(shelters_table())
-    recent = scan_all(reports_table(), FilterExpression=Attr("createdAt").gte(iso_hours_ago(24 * 7)),
-                      ProjectionExpression="lat, lng")
+    shared = shared or {}
+    shelters = shared.get("shelters") or scan_all(shelters_table(), FilterExpression=Attr("city").eq(city_id))
+    recent = shared.get("recent")
+    if recent is None:
+        recent = scan_all(reports_table(), FilterExpression=Attr("createdAt").gte(iso_hours_ago(24 * 7))
+                          & Attr("city").eq(city_id), ProjectionExpression="lat, lng")
     temps = tonight_min_temperatures([(z["lat"], z["lng"]) for z in zones])
 
     out = []
@@ -110,7 +143,7 @@ Mention shelters that are nearly full. Use plain English, no jargon, no invented
 only use figures returned by the tools."""
 
 
-def ai_briefing(zones: list[dict]) -> dict:
+def ai_briefing(zones: list[dict], city_id: str) -> dict:
     from pydantic import BaseModel, Field
     from strands import Agent, tool
     from strands.models import BedrockModel
@@ -137,7 +170,7 @@ def ai_briefing(zones: list[dict]) -> dict:
         """Every shelter with capacity, occupied and free beds."""
         return [{"name": s["name"], "area": s.get("area", ""), "capacity": int(s["capacity"]),
                  "occupied": int(s["occupied"]), "freeBeds": free_beds(s)}
-                for s in scan_all(shelters_table())]
+                for s in scan_all(shelters_table(), FilterExpression=Attr("city").eq(city_id))]
 
     agent = Agent(
         model=BedrockModel(model_id=os.environ["BEDROCK_MODEL_ID"], temperature=0.3, max_tokens=1200),
@@ -145,8 +178,9 @@ def ai_briefing(zones: list[dict]) -> dict:
         tools=[get_zone_risks, get_shelter_capacity],
         callback_handler=None,
     )
-    city = os.environ.get("CITY_NAME", "the city")
-    result = agent(f"Write tonight's volunteer plan for {city}.", structured_output_model=Briefing)
+    city = CITY_BY_ID[city_id]
+    result = agent(f"Write tonight's volunteer plan for {city['name']}, {city['state']}.",
+                   structured_output_model=Briefing)
     b = result.structured_output
     if b is None:
         raise RuntimeError("no structured output")

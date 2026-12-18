@@ -4,7 +4,9 @@ import { Authenticator } from '@aws-amplify/ui-react'
 import '@aws-amplify/ui-react/styles.css'
 import { CircleMarker, MapContainer, Popup, TileLayer } from 'react-leaflet'
 import QRCode from 'qrcode'
-import { api, CITY_CENTER, timeAgo } from '../api.js'
+import { api, DEMO, inCity, timeAgo } from '../api.js'
+import { useCity } from '../city.jsx'
+import { DEMO_USER } from '../demo.js'
 import { ColdWaveBanner, ImpactCounter, TILE_ATTR, TILE_URL, URGENCY_COLORS, UrgencyBadge, usePoll } from '../components/common.jsx'
 import QrScanner from '../components/QrScanner.jsx'
 import { BriefingCard, RiskLayers } from './RiskMap.jsx'
@@ -17,9 +19,14 @@ const STATUS_LABEL = {
   at_shelter: 'Safe at shelter',
 }
 
+function DemoAuth({ children }) {
+  return children({ signOut: () => (window.location.hash = '#/'), user: DEMO_USER })
+}
+
 export default function Volunteer() {
+  const Auth = DEMO ? DemoAuth : Authenticator
   return (
-    <Authenticator signUpAttributes={['email']}>
+    <Auth signUpAttributes={['email']}>
       {({ signOut, user }) => (
         <div>
           <div className="vol-head">
@@ -42,14 +49,15 @@ export default function Volunteer() {
           </Routes>
         </div>
       )}
-    </Authenticator>
+    </Auth>
   )
 }
 
 // ---------------------------------------------------------------- live feed
 function LiveReports({ userId }) {
-  const feed = usePoll(() => api.authGet('/reports'), 10000)
-  const shelters = usePoll(() => api.get('/shelters'), 30000)
+  const { city } = useCity()
+  const feed = usePoll(() => api.authGet(inCity('/reports', city)), 10000, [city.id])
+  const shelters = usePoll(() => api.get(inCity('/shelters', city)), 30000, [city.id])
   const [checkinFor, setCheckinFor] = useState(null)
   const [busy, setBusy] = useState('')
   const [msg, setMsg] = useState('')
@@ -72,7 +80,7 @@ function LiveReports({ userId }) {
     <>
       <ImpactCounter />
       <div className="map-large">
-        <MapContainer center={CITY_CENTER} zoom={11}>
+        <MapContainer key={city.id} center={[city.lat, city.lng]} zoom={11}>
           <TileLayer url={TILE_URL} attribution={TILE_ATTR} />
           <RiskLayers shelters={shelters.data?.shelters} />
           {reports.filter((r) => r.status !== 'at_shelter').map((r) => (
@@ -94,7 +102,7 @@ function LiveReports({ userId }) {
 
       {feed.error && <p className="error">{feed.error}</p>}
       {msg && <p className="error">{msg}</p>}
-      {feed.data && reports.length === 0 && <p className="card muted">No open reports right now. 🙏</p>}
+      {feed.data && reports.length === 0 && <p className="card muted">No open reports in {city.name} right now. 🙏</p>}
 
       <div className="feed">
         {reports.map((r) => {
@@ -228,14 +236,15 @@ function CheckinModal({ report, shelters, onClose, onDone }) {
 
 // ---------------------------------------------------------------- tonight's plan
 function Tonight() {
-  const briefing = usePoll(() => api.get('/briefing'), 8000)
-  const shelters = usePoll(() => api.get('/shelters'), 60000)
+  const { city } = useCity()
+  const briefing = usePoll(() => api.get(inCity('/briefing', city)), 8000, [city.id])
+  const shelters = usePoll(() => api.get(inCity('/shelters', city)), 60000, [city.id])
   const [state, setState] = useState('')
 
   async function run() {
     setState('running')
     try {
-      await api.authPost('/briefing')
+      await api.authPost('/briefing', { city: city.id })
       setState('started')
     } catch (e) {
       setState(e.message)
@@ -252,11 +261,11 @@ function Tonight() {
       </div>
       {state === 'started' && <p className="muted small">Agent is working… the plan below refreshes on its own (about 30 s).</p>}
       {state && !['running', 'started'].includes(state) && <p className="error">{state}</p>}
-      <BriefingCard briefing={briefing.data} />
+      <BriefingCard briefing={briefing.data?.city === city.id ? briefing.data : null} />
       <div className="map-large">
-        <MapContainer center={CITY_CENTER} zoom={11}>
+        <MapContainer key={city.id} center={[city.lat, city.lng]} zoom={11}>
           <TileLayer url={TILE_URL} attribution={TILE_ATTR} />
-          <RiskLayers zones={briefing.data?.zones} shelters={shelters.data?.shelters} />
+          <RiskLayers zones={briefing.data?.city === city.id ? briefing.data.zones : []} shelters={shelters.data?.shelters} />
         </MapContainer>
       </div>
     </>
@@ -265,7 +274,8 @@ function Tonight() {
 
 // ---------------------------------------------------------------- printable shelter QR codes
 function ShelterCodes() {
-  const { data, error } = usePoll(() => api.authGet('/shelters/codes'), 0)
+  const { city } = useCity()
+  const { data, error } = usePoll(() => api.authGet(inCity('/shelters/codes', city)), 0, [city.id])
   const [images, setImages] = useState({})
 
   useEffect(() => {
@@ -277,7 +287,7 @@ function ShelterCodes() {
   return (
     <>
       <div className="row-between">
-        <p className="muted small">Print these and stick one at each shelter door. Volunteers scan it to confirm a safe drop-off.</p>
+        <p className="muted small">{city.name}: print these and stick one at each shelter door. Volunteers scan it to confirm a safe drop-off.</p>
         <button className="btn btn-secondary" onClick={() => window.print()}>🖨 Print</button>
       </div>
       {error && <p className="error">{error}</p>}

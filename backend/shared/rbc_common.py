@@ -168,6 +168,31 @@ def public_shelter(s: dict) -> dict:
     }
 
 
+# ------------------------------------------------------------------ cities (all of India)
+_CITIES_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cities.json")
+with open(_CITIES_FILE, encoding="utf-8") as _f:
+    CITIES: list[dict] = json.load(_f)
+CITY_BY_ID = {c["id"]: c for c in CITIES}
+DEFAULT_CITY = os.environ.get("DEFAULT_CITY", "delhi")
+
+
+def nearest_city(lat: float, lng: float) -> dict:
+    return min(CITIES, key=lambda c: haversine_km(lat, lng, c["lat"], c["lng"]))
+
+
+def city_param(event: dict, body: dict | None = None) -> str:
+    """City id from ?city=… (or body), validated against the list; defaults to DEFAULT_CITY."""
+    qs = event.get("queryStringParameters") or {}
+    cid = (qs.get("city") or (body or {}).get("city") or DEFAULT_CITY).strip().lower()
+    if cid not in CITY_BY_ID:
+        raise ValueError(f"Unknown city: {cid}")
+    return cid
+
+
+def state_key(kind: str, city_id: str) -> str:
+    return f"{kind}#{city_id}"
+
+
 # ------------------------------------------------------------------ weather (Open-Meteo, free, no key)
 OPEN_METEO = "https://api.open-meteo.com/v1/forecast"
 
@@ -187,6 +212,26 @@ def current_temperature(lat: float, lng: float) -> float | None:
     except Exception as exc:  # network trouble must never break a rescue
         print(json.dumps({"msg": "open-meteo current failed", "error": str(exc)}))
         return None
+
+
+def current_temperatures(points: list[tuple[float, float]]) -> list[float | None]:
+    """Current temperature for many points, in chunks of 50 per Open-Meteo call."""
+    out: list[float | None] = []
+    for i in range(0, len(points), 50):
+        chunk = points[i:i + 50]
+        q = urllib.parse.urlencode({
+            "latitude": ",".join(f"{p[0]:.4f}" for p in chunk),
+            "longitude": ",".join(f"{p[1]:.4f}" for p in chunk),
+            "current": "temperature_2m",
+        })
+        try:
+            data = _get_json(f"{OPEN_METEO}?{q}", timeout=12)
+            data = data if isinstance(data, list) else [data]
+            out.extend(float(d["current"]["temperature_2m"]) for d in data)
+        except Exception as exc:
+            print(json.dumps({"msg": "open-meteo multi current failed", "error": str(exc)}))
+            out.extend([None] * len(chunk))
+    return out
 
 
 def tonight_min_temperatures(points: list[tuple[float, float]]) -> list[float | None]:

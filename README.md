@@ -2,7 +2,7 @@
 
 **No one should freeze tonight.**
 
-Every winter, people sleeping outdoors in North India die of the cold, often on the same nights
+Every winter, people sleeping outdoors across India die of the cold, often on the same nights
 that night shelters (*raat baseras*) still have empty beds. The gap is information: passers-by see
 someone at risk but don't know whom to tell, and volunteers don't know where to go.
 
@@ -18,7 +18,10 @@ someone at risk but don't know whom to tell, and volunteers don't know where to 
 4. Every evening a second **briefing agent** builds **Tonight's Risk Map** from the forecast low,
    last week's report hotspots and shelter capacity, and tells coordinators *where to send how many
    volunteers by when*.
-5. A **cold-wave watcher** switches the whole app into cold-wave mode when the city drops below 6 °C.
+5. A **cold-wave watcher** checks **79 cities in every state and union territory** every 30 minutes and
+   switches a city into cold-wave mode when it drops below 6 °C.
+6. **Works across India:** pick your city in the navbar (or let GPS pick it). Shelters, risk zones,
+   briefings, stats and the volunteer feed are all per city.
 
 > Theme fit (Winter Hacks): *helping people get through winter.* Built for India's cold waves.
 
@@ -37,7 +40,9 @@ someone at risk but don't know whom to tell, and volunteers don't know where to 
 | 🗺️ | Live volunteer map, accept → picked up → **QR check-in** at shelter (atomic bed count) | DynamoDB transactions, Cognito |
 | 🌙 | **Tonight's Risk Map + AI briefing agent** every day at 18:00 IST (or on demand) | **EventBridge Scheduler**, Bedrock |
 | ❄️ | Cold-wave mode (city temp ≤ threshold): banner + alert to all volunteers | EventBridge Scheduler |
-| 📊 | Live impact counter: reported, sheltered, volunteers on the way, free beds | DynamoDB GSI |
+| 📊 | Live impact counter per city: reported, sheltered, volunteers on the way, free beds | DynamoDB GSI |
+| 🇮🇳 | 79 cities, searchable city picker, reports auto-assigned to the nearest city | `backend/shared/cities.json` |
+| 🪟 | Glassmorphism UI: frosted navbar, footer and phone tab bar over a moving aurora with snowfall | React + CSS `backdrop-filter` |
 | 🔭 | Ops dashboard + alarm when the triage agent fails | **CloudWatch**, X-Ray tracing |
 | 🧱 | Whole backend is infrastructure-as-code, one command to deploy | **AWS SAM** |
 | 🌐 | Mobile-first web app, Hindi/English UI | **AWS Amplify Hosting** |
@@ -123,14 +128,16 @@ If you deploy in `us-east-1`, use `MODEL_ID=us.amazon.nova-lite-v1:0`.
 ALERT_EMAIL=you@example.com ./scripts/deploy.sh
 # Windows / Apple Silicon: USE_CONTAINER=1 ALERT_EMAIL=you@example.com ./scripts/deploy.sh
 ```
-This builds and deploys the stack, writes `frontend/.env`, seeds **20 sample shelters + 10 risk
-zones** for Delhi (plus 40 closed demo reports so the risk map has history), and runs the first
-cold-wave check and briefing. **Confirm the SNS email** you receive.
+This builds and deploys the stack, writes `frontend/.env`, seeds **sample shelters and risk zones
+for all 79 cities** (Delhi in detail, plus 40 closed demo reports so its risk map has history), and
+runs the first cold-wave check and briefings. **Confirm the SNS email** you receive.
 
 ### 3. Run the web app
 ```bash
 cd frontend && npm install && npm run dev
 ```
+No AWS yet? Run the **demo mode** with sample data in your browser: `VITE_DEMO=1 npm run dev`
+(Windows: double-click `start-demo.bat`).
 
 ### 4. Host the frontend on AWS Amplify
 Push the repo to GitHub → Amplify console → *Create new app* → *GitHub* → pick the repo.
@@ -169,7 +176,7 @@ cfn-lint template.yaml
 * **Shelter data is sample data.** Next: live capacity from city shelter boards (e.g. DUSIB) or shelter staff updating beds in-app.
 * Alerts are email (SNS). SMS in India needs DLT registration. Next: WhatsApp / SMS once registered.
 * Anyone can sign up as a volunteer in this demo. Next: Cognito groups with NGO approval.
-* Next: Telegram/WhatsApp reporting, offline queueing, more Indian languages, multiple cities.
+* Next: Telegram/WhatsApp reporting, offline queueing, more Indian languages, real shelter data per city.
 
 ---
 

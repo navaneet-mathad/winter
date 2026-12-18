@@ -2,7 +2,7 @@ AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
 Description: >
   Raat Basera Connect - anyone can report a person sleeping out in the cold
-  (photo, voice in Indian languages, or text). AI agents triage each report,
+  (photo, voice in Indian languages, or text) in 79 Indian cities. AI agents triage each report,
   blur faces, forecast tonight's risk zones and help volunteers get people to
   the nearest night shelter with free beds.
 
@@ -20,15 +20,10 @@ Parameters:
     Type: String
     Default: ""
     Description: Optional email subscribed to volunteer alerts (confirm the link SNS emails you).
-  CityName:
+  DefaultCity:
     Type: String
-    Default: Delhi
-  CityLat:
-    Type: String
-    Default: "28.6139"
-  CityLng:
-    Type: String
-    Default: "77.2090"
+    Default: delhi
+    Description: City id (from backend/shared/cities.json) used when a request names no city.
   ColdWaveThresholdC:
     Type: String
     Default: "6"
@@ -55,9 +50,7 @@ Globals:
         STATE_TABLE: !Ref StateTable
         MEDIA_BUCKET: !Ref MediaBucket
         ALERTS_TOPIC_ARN: !Ref AlertsTopic
-        CITY_NAME: !Ref CityName
-        CITY_LAT: !Ref CityLat
-        CITY_LNG: !Ref CityLng
+        DEFAULT_CITY: !Ref DefaultCity
         COLD_WAVE_THRESHOLD_C: !Ref ColdWaveThresholdC
         BEDROCK_MODEL_ID: !Ref BedrockModelId
 
@@ -246,6 +239,12 @@ Resources:
             ApiId: !Ref HttpApi
             Path: /stats
             Method: GET
+        ListCities:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /cities
+            Method: GET
         GetBriefing:
           Type: HttpApi
           Properties:
@@ -344,7 +343,11 @@ Resources:
     Properties:
       CodeUri: backend/briefing/
       Handler: handler.handler
-      Timeout: 120
+      Timeout: 600
+      Environment:
+        Variables:
+          AI_MAX_TEMP_C: "9"
+          AI_MAX_CITIES: "8"
       MemorySize: 1024
       Policies:
         - DynamoDBReadPolicy: { TableName: !Ref ReportsTable }
@@ -368,7 +371,7 @@ Resources:
     Properties:
       CodeUri: backend/coldwave/
       Handler: handler.handler
-      Timeout: 20
+      Timeout: 120
       Policies:
         - DynamoDBCrudPolicy: { TableName: !Ref StateTable }
         - SNSPublishMessagePolicy: { TopicName: !GetAtt AlertsTopic.TopicName }

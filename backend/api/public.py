@@ -8,9 +8,12 @@ from decimal import Decimal
 
 from boto3.dynamodb.conditions import Key
 
+from boto3.dynamodb.conditions import Attr
+
 from rbc_common import (
-    client, error, iso_hours_ago, log, now, now_iso, parse_body, public_shelter,
-    reports_table, response, scan_all, shelters_table, state_table, to_ddb, free_beds,
+    CITIES, city_param, client, error, free_beds, iso_hours_ago, log, nearest_city, now, now_iso,
+    parse_body, public_shelter, reports_table, response, scan_all, shelters_table, state_key,
+    state_table, to_ddb,
 )
 
 UPLOAD_KINDS = {
@@ -23,7 +26,7 @@ KEY_RE = {
     "photoKey": re.compile(r"^raw/[0-9a-f-]{36}\.jpg$"),
     "audioKey": re.compile(r"^audio/[0-9a-f-]{36}\.(webm|mp4|ogg|mp3)$"),
 }
-TRACK_FIELDS = ["reportId", "status", "createdAt", "updatedAt", "urgency", "assignedShelterName",
+TRACK_FIELDS = ["reportId", "status", "city", "createdAt", "updatedAt", "urgency", "assignedShelterName",
                 "acceptedAt", "pickedUpAt", "shelteredAt"]
 
 
@@ -36,14 +39,16 @@ def handler(event, _context):
             return create_report(parse_body(event))
         if route == "GET /track/{id}":
             return track_report(event["pathParameters"]["id"])
+        if route == "GET /cities":
+            return response(200, {"cities": CITIES})
         if route == "GET /shelters":
-            return list_shelters()
+            return list_shelters(city_param(event))
         if route == "GET /coldwave":
-            return get_state("coldwave")
+            return get_state("coldwave", city_param(event))
         if route == "GET /briefing":
-            return get_state("briefing")
+            return get_state("briefing", city_param(event))
         if route == "GET /stats":
-            return stats()
+            return stats(city_param(event))
         return error(404, "Not found")
     except ValueError as exc:
         return error(400, str(exc))
@@ -88,7 +93,9 @@ def create_report(body: dict) -> dict:
     lat = _coord(body.get("lat"), -90, 90, "lat")
     lng = _coord(body.get("lng"), -180, 180, "lng")
     note = (body.get("note") or "").strip()[:500]
+    city = nearest_city(float(lat), float(lng))
     item = {
+        "city": city["id"],
         "reportId": str(uuid.uuid4()),
         "status": "open",
         "lat": lat,
@@ -122,30 +129,33 @@ def track_report(report_id: str) -> dict:
 
 
 # ------------------------------------------------------------------ shelters, state, stats
-def list_shelters() -> dict:
-    shelters = [public_shelter(s) for s in scan_all(shelters_table())]
+def list_shelters(city: str) -> dict:
+    shelters = [public_shelter(s) for s in scan_all(shelters_table(), FilterExpression=Attr("city").eq(city))]
     shelters.sort(key=lambda s: s["name"])
     return response(200, {"shelters": shelters})
 
 
-def get_state(pk: str) -> dict:
-    item = state_table().get_item(Key={"pk": pk}).get("Item") or {"pk": pk}
+def get_state(kind: str, city: str) -> dict:
+    pk = state_key(kind, city)
+    item = state_table().get_item(Key={"pk": pk}).get("Item") or {"pk": pk, "city": city}
     return response(200, item)
 
 
-def stats() -> dict:
-    """Live impact counter: last 24 hours of reports + free beds right now."""
+def stats(city: str) -> dict:
+    """Live impact counter for one city: last 24 hours of reports + free beds right now."""
     since = iso_hours_ago(24)
     counts = {}
     for status in ["open", "triaged", "accepted", "picked_up", "at_shelter"]:
         resp = reports_table().query(
             IndexName="byStatus",
             KeyConditionExpression=Key("status").eq(status) & Key("createdAt").gte(since),
+            FilterExpression=Attr("city").eq(city),
             Select="COUNT",
         )
         counts[status] = resp.get("Count", 0)
-    shelters = scan_all(shelters_table())
+    shelters = scan_all(shelters_table(), FilterExpression=Attr("city").eq(city))
     return response(200, {
+        "city": city,
         "reportedLast24h": sum(counts.values()),
         "shelteredLast24h": counts["at_shelter"],
         "onTheWay": counts["accepted"] + counts["picked_up"],

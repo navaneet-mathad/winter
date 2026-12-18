@@ -35,8 +35,6 @@ cat > frontend/.env <<EOF
 VITE_API_URL=$(out ApiUrl)
 VITE_USER_POOL_ID=$(out UserPoolId)
 VITE_USER_POOL_CLIENT_ID=$(out UserPoolClientId)
-VITE_CITY_LAT=28.6139
-VITE_CITY_LNG=77.2090
 EOF
 cat frontend/.env
 

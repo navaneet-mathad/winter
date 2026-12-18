@@ -1,5 +1,6 @@
 import { Circle, CircleMarker, MapContainer, Popup, TileLayer, Tooltip } from 'react-leaflet'
-import { api, CITY_CENTER, timeAgo } from '../api.js'
+import { api, inCity, timeAgo } from '../api.js'
+import { useCity } from '../city.jsx'
 import { RISK_COLORS, TILE_ATTR, TILE_URL, usePoll } from '../components/common.jsx'
 
 export function BriefingCard({ briefing }) {
@@ -64,12 +65,13 @@ export function RiskLayers({ zones = [], shelters = [] }) {
 }
 
 export default function RiskMap() {
-  const briefing = usePoll(() => api.get('/briefing'), 60000)
-  const shelters = usePoll(() => api.get('/shelters'), 60000)
-  const b = briefing.data
+  const { city } = useCity()
+  const briefing = usePoll(() => api.get(inCity('/briefing', city)), 60000, [city.id])
+  const shelters = usePoll(() => api.get(inCity('/shelters', city)), 60000, [city.id])
+  const b = briefing.data?.city === city.id ? briefing.data : null
   return (
     <div>
-      <h2>Tonight's risk map</h2>
+      <h2>Tonight's risk map · {city.name}</h2>
       <p className="muted">
         Zones are scored from tonight's forecast low, where people were found in the last 7 days,
         and free shelter beds nearby. Blue dots are shelters.
@@ -81,7 +83,7 @@ export default function RiskMap() {
         ))}
       </div>
       <div className="map-large">
-        <MapContainer center={CITY_CENTER} zoom={11}>
+        <MapContainer key={city.id} center={[city.lat, city.lng]} zoom={11}>
           <TileLayer url={TILE_URL} attribution={TILE_ATTR} />
           <RiskLayers zones={b?.zones} shelters={shelters.data?.shelters} />
         </MapContainer>

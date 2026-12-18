@@ -2,14 +2,17 @@ import { Link } from 'react-router-dom'
 import { myReports, timeAgo } from '../api.js'
 import { ColdWaveBanner, ImpactCounter } from '../components/common.jsx'
 import { useLang } from '../i18n.jsx'
+import { useCity } from '../city.jsx'
 
 export default function Home() {
   const { t } = useLang()
+  const { city } = useCity()
   const mine = myReports.list()
   return (
     <>
       <ColdWaveBanner />
       <section className="hero">
+        <span className="hero-kicker glass-chip static"><span className="pin-dot" aria-hidden /> {t('inCity', { city: city.name })}{city.state !== city.name && ` · ${city.state}`}</span>
         <h1>{t('tagline')}</h1>
         <p className="lead">{t('intro')}</p>
         <Link to="/report" className="btn btn-primary btn-xl">

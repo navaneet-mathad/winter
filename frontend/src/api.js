@@ -1,12 +1,14 @@
 import { fetchAuthSession } from 'aws-amplify/auth'
+import { demoRequest } from './demo.js'
+
+export const DEMO = import.meta.env.VITE_DEMO === '1'
 
 export const API_URL = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '')
-export const CITY_CENTER = [
-  parseFloat(import.meta.env.VITE_CITY_LAT || '28.6139'),
-  parseFloat(import.meta.env.VITE_CITY_LNG || '77.2090'),
-]
+/** Add ?city=<id> to a path. */
+export const inCity = (path, city) => `${path}${path.includes('?') ? '&' : '?'}city=${encodeURIComponent(city.id)}`
 
 async function request(method, path, body, auth = false) {
+  if (DEMO) return demoRequest(method, path, body)
   const headers = { 'Content-Type': 'application/json' }
   if (auth) {
     const session = await fetchAuthSession()
@@ -34,6 +36,7 @@ export const api = {
 
 /** Upload a Blob straight to private S3 using a presigned POST from our API. */
 export async function uploadMedia(kind, blob) {
+  if (DEMO) return `demo-${kind}`
   const contentType = (blob.type || '').split(';')[0]
   const { key, url, fields } = await api.post('/uploads', { kind, contentType })
   const form = new FormData()

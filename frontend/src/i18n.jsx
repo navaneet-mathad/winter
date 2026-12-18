@@ -3,6 +3,10 @@ import { createContext, useContext, useState } from 'react'
 const STRINGS = {
   en: {
     tagline: 'No one should freeze tonight.',
+    navReport: 'Report',
+    navRisk: 'Risk map',
+    navVolunteer: 'Volunteer',
+    inCity: 'in {city}',
     intro: 'See someone sleeping out in the cold? Report it in 20 seconds. Volunteers get them to the nearest night shelter with a free bed.',
     reportCta: 'Report someone in the cold',
     riskCta: "Tonight's risk map",
@@ -47,6 +51,10 @@ const STRINGS = {
   },
   hi: {
     tagline: 'आज रात कोई ठंड से न मरे।',
+    navReport: 'सूचना दें',
+    navRisk: 'जोखिम नक्शा',
+    navVolunteer: 'स्वयंसेवक',
+    inCity: '{city} में',
     intro: 'किसी को ठंड में बाहर सोते देखा? 20 सेकंड में बताइए। स्वयंसेवक उन्हें खाली बिस्तर वाले नज़दीकी रैन बसेरे तक पहुँचाएँगे।',
     reportCta: 'ठंड में किसी की सूचना दें',
     riskCta: 'आज रात का जोखिम नक्शा',

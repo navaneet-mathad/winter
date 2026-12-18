@@ -7,12 +7,14 @@ import os
 from boto3.dynamodb.conditions import Key
 from botocore.exceptions import ClientError
 
+from boto3.dynamodb.conditions import Attr
+
 from rbc_common import (
-    ACTIVE_STATUSES, client, error, iso_hours_ago, log, now_iso, parse_body, public_shelter,
-    reports_table, response, scan_all, shelters_table,
+    ACTIVE_STATUSES, city_param, client, error, iso_hours_ago, log, now_iso, parse_body,
+    public_shelter, reports_table, response, scan_all, shelters_table,
 )
 
-FEED_FIELDS = ["reportId", "status", "lat", "lng", "note", "createdAt", "updatedAt", "urgency",
+FEED_FIELDS = ["reportId", "status", "city", "lat", "lng", "note", "createdAt", "updatedAt", "urgency",
                "urgencyReason", "summary", "photoObservations", "transcript", "transcriptLanguage",
                "temperatureC", "facesBlurred", "assignedShelterId", "assignedShelterName",
                "assignedShelterDistanceKm", "triageSource", "volunteerId", "volunteerEmail",
@@ -27,13 +29,13 @@ def handler(event, _context):
         return error(401, "Sign in required")
     try:
         if route == "GET /reports":
-            return list_reports()
+            return list_reports(city_param(event))
         if route == "PATCH /reports/{id}":
             return update_report(event["pathParameters"]["id"], parse_body(event), user)
         if route == "GET /shelters/codes":
-            return shelter_codes()
+            return shelter_codes(city_param(event))
         if route == "POST /briefing":
-            return run_briefing(user)
+            return run_briefing(user, city_param(event, parse_body(event)))
         return error(404, "Not found")
     except ValueError as exc:
         return error(400, str(exc))
@@ -48,16 +50,18 @@ def _photo_url(key: str) -> str:
         "get_object", Params={"Bucket": os.environ["MEDIA_BUCKET"], "Key": key}, ExpiresIn=600)
 
 
-def list_reports() -> dict:
+def list_reports(city: str) -> dict:
     tbl = reports_table()
+    in_city = Attr("city").eq(city)
     items: list[dict] = []
     for status in ACTIVE_STATUSES:
         resp = tbl.query(IndexName="byStatus", KeyConditionExpression=Key("status").eq(status)
-                         & Key("createdAt").gte(iso_hours_ago(72)))
+                         & Key("createdAt").gte(iso_hours_ago(72)), FilterExpression=in_city)
         items.extend(resp.get("Items", []))
     done = tbl.query(IndexName="byStatus", KeyConditionExpression=Key("status").eq("at_shelter")
-                     & Key("createdAt").gte(iso_hours_ago(24)), ScanIndexForward=False, Limit=25)
-    items.extend(done.get("Items", []))
+                     & Key("createdAt").gte(iso_hours_ago(24)), FilterExpression=in_city,
+                     ScanIndexForward=False)
+    items.extend(done.get("Items", [])[:25])
 
     feed = []
     for it in items:
@@ -170,9 +174,9 @@ def check_in(report_id: str, body: dict, user: dict, ts: str) -> dict:
 
 
 # ------------------------------------------------------------------ shelter QR codes, briefing
-def shelter_codes() -> dict:
+def shelter_codes(city: str) -> dict:
     rows = []
-    for s in scan_all(shelters_table()):
+    for s in scan_all(shelters_table(), FilterExpression=Attr("city").eq(city)):
         row = public_shelter(s)
         row["checkinCode"] = s.get("checkinCode", "")
         row["qr"] = f"RBC|{s['shelterId']}|{s.get('checkinCode', '')}"
@@ -181,11 +185,11 @@ def shelter_codes() -> dict:
     return response(200, {"shelters": rows})
 
 
-def run_briefing(user: dict) -> dict:
-    """Kick off the briefing agent in the background; the UI polls GET /briefing."""
+def run_briefing(user: dict, city: str) -> dict:
+    """Kick off the briefing agent for one city in the background; the UI polls GET /briefing."""
     client("lambda").invoke(
         FunctionName=os.environ["BRIEFING_FUNCTION"],
         InvocationType="Event",
-        Payload=json.dumps({"requestedBy": user["email"] or user["id"]}).encode(),
+        Payload=json.dumps({"requestedBy": user["email"] or user["id"], "city": city}).encode(),
     )
     return response(202, {"ok": True, "message": "Briefing agent started. Ready in ~30 seconds."})
