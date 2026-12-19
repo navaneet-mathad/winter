@@ -233,3 +233,26 @@ def test_every_language_has_every_string():
         assert keys(body) == en, (code, en ^ keys(body))
         for ph in ["{city}", "{t}"]:
             assert ph in body, (code, ph)
+
+
+def test_seed_custom_resource(aws, monkeypatch):
+    sys.path.insert(0, os.path.join(ROOT, "backend/seed"))
+    monkeypatch.setenv("COLDWAVE_FUNCTION", "cw"); monkeypatch.setenv("BRIEFING_FUNCTION", "br")
+    seedh = load("backend/seed/handler.py", "seedh")
+    sent, invoked = [], []
+    monkeypatch.setattr(seedh.urllib.request, "urlopen", lambda req, timeout=0: sent.append(json.loads(req.data)))
+
+    class FakeLambda:
+        def invoke(self, **kw): invoked.append(kw["FunctionName"])
+    real = seedh.boto3.client
+    monkeypatch.setattr(seedh.boto3, "client", lambda n, **k: FakeLambda() if n == "lambda" else real(n, **k))
+    ctx = type("C", (), {"log_stream_name": "x"})()
+    ev = {"RequestType": "Create", "ResponseURL": "https://example", "StackId": "s", "RequestId": "r", "LogicalResourceId": "SeedData"}
+    seedh.handler(ev, ctx)
+    assert sent[-1]["Status"] == "SUCCESS" and invoked == ["cw", "br"]
+    import rbc_common
+    rows = rbc_common.scan_all(aws.Table("shelters"))
+    assert len(rows) >= 20 + 78 * 5 and {r["city"] for r in rows} >= {"delhi", "leh", "chennai"}
+    assert aws.Table("state").get_item(Key={"pk": "zones#leh"})["Item"]["zones"][0]["name"] == "Central Leh"
+    seedh.handler({**ev, "RequestType": "Delete"}, ctx)
+    assert sent[-1]["Status"] == "SUCCESS"

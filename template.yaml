@@ -381,6 +381,30 @@ Resources:
           Properties:
             ScheduleExpression: rate(30 minutes)
 
+  # ------------------------------------------------------------------ first-run data (no CLI needed)
+  SeedFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: backend/seed/
+      Handler: handler.handler
+      Timeout: 300
+      MemorySize: 512
+      Environment:
+        Variables:
+          COLDWAVE_FUNCTION: !Ref ColdWaveFunction
+          BRIEFING_FUNCTION: !Ref BriefingFunction
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref SheltersTable }
+        - DynamoDBCrudPolicy: { TableName: !Ref StateTable }
+        - LambdaInvokePolicy: { FunctionName: !Ref ColdWaveFunction }
+        - LambdaInvokePolicy: { FunctionName: !Ref BriefingFunction }
+
+  SeedData:
+    Type: Custom::SeedData
+    Properties:
+      ServiceToken: !GetAtt SeedFunction.Arn
+      DataVersion: "1"
+
   # ------------------------------------------------------------------ observability
   OpsDashboard:
     Type: AWS::CloudWatch::Dashboard

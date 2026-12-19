@@ -61,8 +61,11 @@ ZONES = [
 ]
 
 
-CITIES = json.load(open(os.path.join(os.path.dirname(__file__), "..", "backend", "shared", "cities.json"),
-                       encoding="utf-8"))
+try:  # run from the repo
+    CITIES = json.load(open(os.path.join(os.path.dirname(__file__), "..", "backend", "shared", "cities.json"),
+                           encoding="utf-8"))
+except FileNotFoundError:  # running inside Lambda (seed function): the shared layer has the list
+    from rbc_common import CITIES
 DIRS = [("Central", 0, 0), ("North", 0.045, 0), ("South", -0.045, 0), ("East", 0, 0.05), ("West", 0, -0.05)]
 
 

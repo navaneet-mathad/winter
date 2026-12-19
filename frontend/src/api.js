@@ -3,7 +3,8 @@ import { demoRequest } from './demo.js'
 
 export const DEMO = import.meta.env.VITE_DEMO === '1'
 
-export const API_URL = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '')
+// Read at request time: main.jsx loads ./config.json (written at deploy time) before rendering.
+export const apiUrl = () => ((window.RBC_CONFIG && window.RBC_CONFIG.apiUrl) || import.meta.env.VITE_API_URL || '').replace(/\/$/, '')
 /** Add ?city=<id> to a path. */
 export const inCity = (path, city) => `${path}${path.includes('?') ? '&' : '?'}city=${encodeURIComponent(city.id)}`
 
@@ -16,7 +17,7 @@ async function request(method, path, body, auth = false) {
     if (!token) throw new Error('Please sign in again')
     headers.Authorization = `Bearer ${token}`
   }
-  const res = await fetch(`${API_URL}${path}`, {
+  const res = await fetch(`${apiUrl()}${path}`, {
     method,
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
