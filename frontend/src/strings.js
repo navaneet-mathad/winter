@@ -216,6 +216,7 @@ export const EXTRA = {
     demoExplain: "Demo shelters are made up, clearly marked, and only show how the app would work here.",
     demoDetail: "This shelter is made up for demonstration. It does not exist and its location is approximate. In an emergency call 112.",
     eligNoteOther: "Based on the shelter type. Rules can vary, so call the shelter to confirm.",
+    demoPromptTitle: "Show demo shelters for {city}?",
   },
 
   hi: {
@@ -430,6 +431,7 @@ export const EXTRA = {
     demoExplain: "डेमो आश्रय बनाए गए हैं, साफ़ चिह्नित हैं, और सिर्फ़ यह दिखाते हैं कि ऐप यहाँ कैसे काम करेगा।",
     demoDetail: "यह आश्रय केवल प्रदर्शन के लिए बनाया गया है। यह मौजूद नहीं है और इसका स्थान अनुमानित है। आपात स्थिति में 112 पर कॉल करें।",
     eligNoteOther: "आश्रय के प्रकार पर आधारित। नियम बदल सकते हैं, पुष्टि के लिए आश्रय को फ़ोन करें।",
+    demoPromptTitle: "{city} के लिए डेमो आश्रय दिखाएँ?",
   },
 
   kn: {
@@ -644,5 +646,6 @@ export const EXTRA = {
     demoExplain: "ಡೆಮೊ ಆಶ್ರಯಗಳನ್ನು ರಚಿಸಲಾಗಿದೆ, ಸ್ಪಷ್ಟವಾಗಿ ಗುರುತಿಸಲಾಗಿದೆ, ಮತ್ತು ಆ್ಯಪ್ ಇಲ್ಲಿ ಹೇಗೆ ಕೆಲಸ ಮಾಡುತ್ತದೆ ಎಂದು ಮಾತ್ರ ತೋರಿಸುತ್ತವೆ.",
     demoDetail: "ಈ ಆಶ್ರಯವನ್ನು ಪ್ರದರ್ಶನಕ್ಕಾಗಿ ರಚಿಸಲಾಗಿದೆ. ಇದು ಅಸ್ತಿತ್ವದಲ್ಲಿಲ್ಲ ಮತ್ತು ಸ್ಥಳ ಅಂದಾಜು. ತುರ್ತು ಸಂದರ್ಭದಲ್ಲಿ 112 ಗೆ ಕರೆ ಮಾಡಿ.",
     eligNoteOther: "ಆಶ್ರಯದ ಪ್ರಕಾರದ ಆಧಾರದ ಮೇಲೆ. ನಿಯಮಗಳು ಬದಲಾಗಬಹುದು, ಖಚಿತಪಡಿಸಲು ಆಶ್ರಯಕ್ಕೆ ಕರೆ ಮಾಡಿ.",
+    demoPromptTitle: "{city}ಗೆ ಡೆಮೊ ಆಶ್ರಯಗಳನ್ನು ತೋರಿಸಬೇಕೆ?",
   },
 }

@@ -808,3 +808,9 @@ html.demo-on { --demo-h: 40px; } /* replaced by the measured height */
 .vtag.demo { color: #9a5a12; }
 .m-discover { height: calc(100dvh - var(--header-h) - 66px - env(safe-area-inset-bottom) - var(--demo-h)); }
 @media (max-width: 480px) { .demo-bar { font-size: 0.78rem; } }
+.demo-prompt { display: flex; gap: 12px; align-items: center; justify-content: space-between; margin-top: 12px; padding: 10px 12px; border: 1px dashed #b7792d; background: var(--accent-tint); border-radius: var(--r); }
+.demo-prompt b { display: block; font-size: 0.9rem; }
+.demo-prompt span { display: block; font-size: 0.8rem; color: var(--muted); }
+.demo-prompt .btn { flex-shrink: 0; }
+.m-search .demo-prompt { margin-top: 8px; padding: 8px 10px; }
+@media (max-width: 380px) { .demo-prompt { flex-direction: column; align-items: stretch; } }

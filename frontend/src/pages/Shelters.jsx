@@ -177,6 +177,22 @@ function SearchBox({ S, id }) {
   )
 }
 
+/** In a city with no real shelter data, offer the clearly-marked demo shelters right at the top. */
+function DemoPrompt({ S }) {
+  const { t, city } = S
+  const realCount = (S.poll.data?.shelters || []).length
+  if (isDemo() || city.id === 'delhi' || !S.poll.data || realCount > 0) return null
+  return (
+    <div className="demo-prompt">
+      <div>
+        <b>{t('demoPromptTitle', { city: city.name })}</b>
+        <span>{t('demoExplain')}</span>
+      </div>
+      <button type="button" className="btn btn-secondary btn-sm" onClick={() => setDemo(true)}>{t('demoShowCity')}</button>
+    </div>
+  )
+}
+
 function PlaceNote({ S }) {
   const { t } = S
   return (
@@ -199,12 +215,8 @@ function Empty({ S }) {
   if (S.poll.data && S.all.length === 0) {
     return (
       <EmptyState icon={IconBed} title={t('noSheltersCity', { city: city.name })}
-        action={<div className="row" style={{ justifyContent: 'center' }}>
-          <Link className="btn btn-accent" to="/report"><IconHelp />{t('ctaReport')}</Link>
-          {!isDemo() && city.id !== 'delhi' && <button type="button" className="btn btn-secondary" onClick={() => setDemo(true)}>{t('demoShowCity')}</button>}
-        </div>}>
+        action={<Link className="btn btn-accent" to="/report"><IconHelp />{t('ctaReport')}</Link>}>
         {t('noSheltersCityHint', { city: city.name })}
-        {!isDemo() && city.id !== 'delhi' && <span className="small muted" style={{ display: 'block', marginTop: 8 }}>{t('demoExplain')}</span>}
       </EmptyState>
     )
   }
@@ -286,6 +298,7 @@ function Desktop({ S }) {
             </button>
           </div>
           <PlaceNote S={S} />
+          <DemoPrompt S={S} />
         </div>
         <div className="discover-tools"><Filters S={S} /></div>
         <div className="discover-results" ref={listRef}>
@@ -408,6 +421,7 @@ function Mobile({ S }) {
           <button type="button" className="fchip" onClick={() => setSheet('list')}><IconList width="16" height="16" />{t('listView')} <span className="count">{S.rows.length}</span></button>
         </div>
         <PlaceNote S={S} />
+        <DemoPrompt S={S} />
       </div>
 
       <div className="m-cards">
