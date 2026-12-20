@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import CITIES from './cities.json'
+import { useLang } from './i18n.jsx'
 
 export { CITIES }
 export const CITY_BY_ID = Object.fromEntries(CITIES.map((c) => [c.id, c]))
@@ -10,6 +11,8 @@ function distanceKm(a, b, c, d) {
   const x = Math.sin(((c - a) * r) / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin(((d - b) * r) / 2) ** 2
   return 12742 * Math.asin(Math.sqrt(x))
 }
+
+export { distanceKm }
 
 export function nearestCity(lat, lng) {
   return CITIES.reduce((best, c) => (distanceKm(lat, lng, c.lat, c.lng) < distanceKm(lat, lng, best.lat, best.lng) ? c : best))
@@ -44,9 +47,10 @@ export function CityProvider({ children }) {
 
 export const useCity = () => useContext(CityContext)
 
-/** Searchable city switcher that lives in the glass navbar. */
+/** Searchable city switcher. */
 export function CityPicker() {
   const { city, setCity } = useCity()
+  const { t } = useLang()
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
   const box = useRef(null)
@@ -75,35 +79,30 @@ export function CityPicker() {
   }
 
   return (
-    <div className="city-picker" ref={box}>
-      <button className="glass-chip" onClick={() => setOpen((o) => !o)} aria-haspopup="listbox" aria-expanded={open}>
-        <span className="pin-dot" aria-hidden />
-        <span className="city-name">{city.name}</span>
+    <div className="rel" ref={box}>
+      <button className="chip-btn" onClick={() => setOpen((o) => !o)} aria-haspopup="listbox" aria-expanded={open}
+        aria-label={`${t('city')}: ${city.name}`}>
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z" /><circle cx="12" cy="9.5" r="2.5" /></svg>
+        <span>{city.name}</span>
         <span className="chev" aria-hidden>▾</span>
       </button>
       {open && (
-        <div className="city-pop" role="dialog" aria-label="Choose your city">
-          <input
-            ref={input}
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
+        <div className="popover" role="dialog" aria-label={t('chooseCity')}>
+          <input ref={input} value={q} onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && matches[0] && choose(matches[0].id)}
-            placeholder={`Search ${CITIES.length} cities or states`}
-            aria-label="Search cities"
-          />
-          <div className="city-list" role="listbox">
+            placeholder={t('searchCities', { n: CITIES.length })} aria-label={t('searchCities', { n: CITIES.length })} />
+          <div className="pop-list" role="listbox" aria-label={t('chooseCity')}>
             {Object.entries(byState).sort(([a], [b]) => a.localeCompare(b)).map(([state, list]) => (
-              <div key={state}>
-                <div className="city-state">{state}</div>
+              <div key={state} role="group" aria-label={state}>
+                <div className="pop-group">{state}</div>
                 {list.map((c) => (
-                  <button key={c.id} role="option" aria-selected={c.id === city.id}
-                    className={c.id === city.id ? 'city-opt is-on' : 'city-opt'} onClick={() => choose(c.id)}>
+                  <button key={c.id} role="option" aria-selected={c.id === city.id} className="pop-opt" onClick={() => choose(c.id)}>
                     {c.name}
                   </button>
                 ))}
               </div>
             ))}
-            {matches.length === 0 && <p className="muted small">No city matches “{q}”.</p>}
+            {matches.length === 0 && <p className="muted small">{t('noCity', { q })}</p>}
           </div>
         </div>
       )}

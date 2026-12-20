@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { LANGS, STRINGS } from './locales.js'
+import { EXTRA } from './strings.js'
 
 export { LANGS }
 const LANG_BY_CODE = Object.fromEntries(LANGS.map((l) => [l.code, l]))
@@ -61,7 +62,7 @@ export function LangProvider({ children }) {
     }
   }
   const t = (key, vars = {}) => {
-    let s = STRINGS[lang]?.[key] ?? STRINGS.en[key] ?? key
+    let s = STRINGS[lang]?.[key] ?? EXTRA[lang]?.[key] ?? EXTRA.en[key] ?? STRINGS.en[key] ?? key
     Object.entries(vars).forEach(([k, v]) => (s = s.replaceAll(`{${k}}`, v)))
     return s
   }
@@ -70,7 +71,7 @@ export function LangProvider({ children }) {
 
 export const useLang = () => useContext(LangContext)
 
-/** Language switcher for the glass navbar: native names, so people find their own script. */
+/** Language switcher: native names, so people find their own script. */
 export function LanguagePicker() {
   const { lang, setLang, t, meta } = useLang()
   const [open, setOpen] = useState(false)
@@ -82,6 +83,7 @@ export function LanguagePicker() {
     const onKey = (e) => e.key === 'Escape' && setOpen(false)
     document.addEventListener('pointerdown', onDoc)
     document.addEventListener('keydown', onKey)
+    box.current?.querySelector('[aria-selected="true"]')?.focus()
     return () => {
       document.removeEventListener('pointerdown', onDoc)
       document.removeEventListener('keydown', onKey)
@@ -89,21 +91,22 @@ export function LanguagePicker() {
   }, [open])
 
   return (
-    <div className="city-picker" ref={box}>
-      <button className="glass-chip lang" onClick={() => setOpen((o) => !o)} aria-haspopup="listbox"
+    <div className="rel" ref={box}>
+      <button className="chip-btn" onClick={() => setOpen((o) => !o)} aria-haspopup="listbox"
         aria-expanded={open} aria-label={`${t('language')}: ${meta.english}`}>
-        {meta.short}
+        <span aria-hidden>{meta.short}</span>
+        <span className="hide-sm" lang={lang}>{meta.native}</span>
+        <span className="chev" aria-hidden>▾</span>
       </button>
       {open && (
-        <div className="city-pop lang-pop" role="dialog" aria-label={t('language')}>
-          <div className="city-list" role="listbox">
+        <div className="popover" role="dialog" aria-label={t('language')}>
+          <div className="pop-list" role="listbox" aria-label={t('language')}>
             {LANGS.map((l) => (
-              <button key={l.code} role="option" aria-selected={l.code === lang} dir="ltr"
-                className={l.code === lang ? 'city-opt lang-opt is-on' : 'city-opt lang-opt'}
-                onMouseEnter={() => loadFonts(l.code)}
+              <button key={l.code} role="option" aria-selected={l.code === lang} dir="ltr" className="pop-opt"
+                onMouseEnter={() => loadFonts(l.code)} onFocus={() => loadFonts(l.code)}
                 onClick={() => { setLang(l.code); setOpen(false) }}>
-                <span className="lang-native" lang={l.code} dir={l.dir || 'ltr'}>{l.native}</span>
-                <span className="lang-english">{l.english}</span>
+                <span lang={l.code} dir={l.dir || 'ltr'}>{l.native}</span>
+                <span className="sub">{l.english}</span>
               </button>
             ))}
           </div>

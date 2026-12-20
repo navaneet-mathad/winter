@@ -407,7 +407,8 @@ def gov_overview() -> dict:
                "occupied": occ, "freeBeds": free_beds(s) if occ is not None else None,
                "occupancyRate": round(rate, 3) if rate is not None else None, "occupancyAsOf": as_of,
                "occupancySource": s.get("occupancySource"), "stale": stale, "status": s.get("status", "active"),
-               "hasLocation": has_location(s), "sourceName": s.get("sourceName", "")}
+               "hasLocation": has_location(s), "sourceName": s.get("sourceName", ""),
+               "lat": float(s["lat"]) if has_location(s) else None, "lng": float(s["lng"]) if has_location(s) else None}
         rows.append(row)
         c = cities.setdefault(row["city"], {"city": row["city"], "name": CITY_BY_ID.get(row["city"], {}).get("name", row["city"]),
                                             "shelters": 0, "capacity": 0, "reportedShelters": 0, "occupied": 0,

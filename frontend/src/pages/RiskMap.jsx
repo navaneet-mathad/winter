@@ -1,3 +1,4 @@
+import 'leaflet/dist/leaflet.css'
 import { Circle, CircleMarker, MapContainer, Popup, TileLayer, Tooltip } from 'react-leaflet'
 import { api, inCity, timeAgo } from '../api.js'
 import { useCity } from '../city.jsx'
@@ -50,15 +51,15 @@ export function RiskLayers({ zones = [], shelters = [] }) {
           </Popup>
         </Circle>
       ))}
-      {shelters.map((s) => (
+      {shelters.filter((s) => s.lat != null).map((s) => (
         <CircleMarker
           key={s.shelterId}
           center={[s.lat, s.lng]}
           radius={6}
-          pathOptions={{ color: '#0f1729', weight: 2, fillColor: s.freeBeds > 0 ? '#38bdf8' : '#64748b', fillOpacity: 1 }}
+          pathOptions={{ color: '#fff', weight: 2, fillColor: s.freeBeds == null ? '#64748b' : s.freeBeds > 0 ? '#15803d' : '#b91c1c', fillOpacity: 1 }}
         >
           <Tooltip>
-            {s.name}: {s.freeBeds} free / {s.capacity}
+            {s.name}: {s.freeBeds == null ? 'beds not reported' : `${s.freeBeds} free / ${s.capacity}`}
           </Tooltip>
         </CircleMarker>
       ))}
@@ -73,11 +74,11 @@ export default function RiskMap() {
   const shelters = usePoll(() => api.get(inCity('/shelters', city)), 60000, [city.id])
   const b = briefing.data?.city === city.id ? briefing.data : null
   return (
-    <div>
-      <h2>{t('riskTitle')} · {city.name}</h2>
-      <p className="muted">
+    <div className="container page">
+      <h1 style={{ fontSize: 'clamp(1.8rem, 3.4vw, 2.4rem)' }}>{t('riskTitle')} · {city.name}</h1>
+      <p className="text-2">
         {t('riskIntro')}
-        {b?.cityMinTempC != null && <> <b className="ice">{t('coldestTonight', { t: Number(b.cityMinTempC).toFixed(1) })}</b></>}
+        {b?.cityMinTempC != null && <> <b>{t('coldestTonight', { t: Number(b.cityMinTempC).toFixed(1) })}</b></>}
       </p>
       <div className="legend">
         {Object.entries(RISK_COLORS).map(([k, c]) => (
@@ -85,7 +86,7 @@ export default function RiskMap() {
         ))}
       </div>
       <div className="map-large">
-        <MapContainer key={city.id} center={[city.lat, city.lng]} zoom={11}>
+        <MapContainer key={city.id} center={[city.lat, city.lng]} zoom={11} style={{ height: '100%' }}>
           <TileLayer url={TILE_URL} attribution={TILE_ATTR} />
           <RiskLayers zones={b?.zones} shelters={shelters.data?.shelters} />
         </MapContainer>

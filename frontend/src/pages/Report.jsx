@@ -1,10 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { MapContainer, Marker, TileLayer, useMap, useMapEvents } from 'react-leaflet'
 import { api, myReports, uploadMedia } from '../api.js'
 import { nearestCity, useCity } from '../city.jsx'
-import { pinIcon, TILE_ATTR, TILE_URL } from '../components/common.jsx'
+import 'leaflet/dist/leaflet.css'
+import { pinIcon, TILE_ATTR, TILE_URL } from '../components/mapkit.js'
 import { useLang } from '../i18n.jsx'
+import { useAuth } from '../auth.jsx'
+import { Alert, useToast } from '../components/ui.jsx'
+import { IconMic, IconPhone } from '../components/icons.jsx'
+
+const NEEDS = ['general', 'women', 'families', 'children', 'disabled']
 
 const MAX_RECORD_SECONDS = 30
 
@@ -51,6 +57,13 @@ export default function Report() {
   const { t, lang } = useLang()
   const { city, setCity } = useCity()
   const navigate = useNavigate()
+  const toast = useToast()
+  const { status } = useAuth()
+  const [params] = useSearchParams()
+  const [kind, setKind] = useState(params.get('kind') === 'self' ? 'self' : 'other')
+  const [need, setNeed] = useState('general')
+  const [people, setPeople] = useState(1)
+  const [phone, setPhone] = useState('')
   const [pos, setPos] = useState(null)
   const [gps, setGps] = useState('locating')
   const [photo, setPhoto] = useState(null)
@@ -130,26 +143,36 @@ export default function Report() {
     }
   }
 
+  const phoneDigits = phone.replace(/\D/g, '').slice(-10)
+  const phoneBad = phone.trim() !== '' && !/^[6-9]\d{9}$/.test(phoneDigits)
+
   async function submit() {
     setError('')
     const location = pos || null
     if (!location) return setError(t('locationFail'))
-    if (!photo && !audio && !note.trim()) return setError(t('needSomething'))
+    if (kind === 'other' && !photo && !audio && !note.trim()) return setError(t('needSomething'))
+    if (phoneBad) return setError(t('phoneInvalid'))
     setBusy(true)
     try {
       const [photoKey, audioKey] = await Promise.all([
-        photo ? uploadMedia('photo', photo) : null,
+        kind === 'other' && photo ? uploadMedia('photo', photo) : null,
         audio ? uploadMedia('audio', audio) : null,
       ])
-      const { reportId } = await api.post('/reports', {
+      const body = {
+        kind,
+        need,
+        people: kind === 'self' ? people : 1,
+        phone: phoneDigits || undefined,
         lat: location[0],
         lng: location[1],
         note: note.trim(),
         photoKey: photoKey || undefined,
         audioKey: audioKey || undefined,
         uiLanguage: lang,
-      })
+      }
+      const { reportId } = status === 'signedIn' ? await api.authPost('/me/reports', body) : await api.post('/reports', body)
       myReports.add(reportId)
+      toast(t('sentOk'))
       navigate(`/track/${reportId}`)
     } catch (err) {
       setError(err.message)
@@ -157,69 +180,107 @@ export default function Report() {
     }
   }
 
+  const self = kind === 'self'
   return (
-    <div className="report">
-      <h2>{t('reportTitle')}</h2>
-      <p className="emergency">{t('emergency')}</p>
+    <div className="container page page-narrow">
+      <h1 style={{ fontSize: 'clamp(1.8rem, 3.4vw, 2.4rem)' }}>{self ? t('reportSelfTitle') : t('reportTitle')}</h1>
+      <Alert kind="danger" icon={IconPhone}><p>{t('emergency')}</p></Alert>
 
-      <section className="card">
-        <h3><span className="step">1</span> {t('step1')}</h3>
-        <p className={`small ${gps === 'fail' ? 'warn' : 'muted'}`}>
+      <section className="card" style={{ marginTop: 16 }} aria-labelledby="who-h">
+        <h2 id="who-h" style={{ fontSize: '1.15rem' }}>{t('whoNeeds')}</h2>
+        <div className="choice-grid" role="group" aria-labelledby="who-h">
+          <button type="button" className="choice" aria-pressed={!self} onClick={() => setKind('other')}>
+            <span><b>{t('kindOther')}</b><span className="muted">{t('kindOtherHint')}</span></span>
+          </button>
+          <button type="button" className="choice" aria-pressed={self} onClick={() => setKind('self')}>
+            <span><b>{t('kindSelf')}</b><span className="muted">{t('kindSelfHint')}</span></span>
+          </button>
+        </div>
+        {status === 'signedIn' && <p className="small muted" style={{ margin: '12px 0 0' }}>{t('signedInNote')}</p>}
+      </section>
+
+      <section className="card" aria-labelledby="where-h">
+        <h2 id="where-h" style={{ fontSize: '1.15rem' }}><span className="step-num">1</span>{self ? t('whereYou') : t('step1')}</h2>
+        <p className={`small ${gps === 'fail' ? 'warn-text' : 'muted'}`} role="status">
           {gps === 'locating' ? t('locating') : gps === 'ok' ? t('locationOk') : t('locationFail')}
         </p>
         <div className="map-small">
-          <MapContainer key={pos ? 'gps' : city.id} center={pos || [city.lat, city.lng]} zoom={pos ? 17 : 12} scrollWheelZoom={false}>
+          <MapContainer key={pos ? 'gps' : city.id} center={pos || [city.lat, city.lng]} zoom={pos ? 17 : 12} scrollWheelZoom={false} style={{ height: '100%' }}>
             <TileLayer url={TILE_URL} attribution={TILE_ATTR} />
             <Recenter pos={gps === 'ok' ? pos : null} />
             <ClickToPlace onPick={setPos} />
             {pos && (
-              <Marker
-                position={pos}
-                icon={pinIcon}
-                draggable
-                eventHandlers={{ dragend: (e) => setPos([e.target.getLatLng().lat, e.target.getLatLng().lng]) }}
-              />
+              <Marker position={pos} icon={pinIcon} draggable
+                eventHandlers={{ dragend: (e) => setPos([e.target.getLatLng().lat, e.target.getLatLng().lng]) }} />
             )}
           </MapContainer>
         </div>
       </section>
 
-      <section className="card">
-        <h3><span className="step">2</span> {t('step2')}</h3>
-        {photoUrl && <img src={photoUrl} alt="Your photo" className="photo-preview" />}
-        <label className="btn btn-secondary">
-          📷 {photo ? t('retake') : t('takePhoto')}
-          <input type="file" accept="image/*" capture="environment" onChange={onPhoto} hidden />
-        </label>
-      </section>
-
-      <section className="card">
-        <h3><span className="step">3</span> {t('step3')}</h3>
-        <p className="muted small">{t('voiceHint')}</p>
-        {audioUrl ? (
-          <div className="voice-row">
-            <span>🎙 {t('voiceAdded')}</span>
-            <audio src={audioUrl} controls />
-            <button className="btn btn-ghost" onClick={() => { setAudio(null); setAudioUrl('') }}>
-              {t('removeVoice')}
-            </button>
+      {self ? (
+        <section className="card" aria-labelledby="need-h">
+          <h2 id="need-h" style={{ fontSize: '1.15rem' }}><span className="step-num">2</span>{t('needType')}</h2>
+          <div className="filter-chips" role="group" aria-labelledby="need-h" style={{ marginBottom: 16 }}>
+            {NEEDS.map((n) => <button key={n} type="button" className="fchip" aria-pressed={need === n} onClick={() => setNeed(n)}>{t(`cat_${n}`)}</button>)}
           </div>
-        ) : (
-          <button className={`btn btn-mic ${recording ? 'is-recording' : ''}`} onClick={toggleRecording}>
-            {recording ? `■ ${t('recording')} ${seconds}s / ${MAX_RECORD_SECONDS}s` : `🎙 ${t('speak')}`}
-          </button>
-        )}
-        <textarea
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-          placeholder={t('notePlaceholder')}
-          maxLength={500}
-          rows={3}
-        />
-      </section>
+          <div className="grid grid-2">
+            <div className="field">
+              <label htmlFor="people">{t('people')}</label>
+              <input id="people" type="number" inputMode="numeric" min={1} max={20} value={people}
+                onChange={(e) => setPeople(Math.max(1, Math.min(20, Number(e.target.value) || 1)))} />
+            </div>
+            <div className="field">
+              <label htmlFor="phone">{t('phoneLabel')}</label>
+              <input id="phone" type="tel" inputMode="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)}
+                placeholder="98xxxxxxxx" aria-invalid={phoneBad} aria-describedby="phone-hint" />
+              <span id="phone-hint" className={phoneBad ? 'field-error' : 'hint'}>{phoneBad ? t('phoneInvalid') : t('phoneHint')}</span>
+            </div>
+          </div>
+          <div className="field" style={{ marginBottom: 0 }}>
+            <label htmlFor="note">{t('describeSelf')}</label>
+            <textarea id="note" value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('describeSelfPh')} maxLength={500} rows={3} />
+          </div>
+        </section>
+      ) : (
+        <>
+          <section className="card" aria-labelledby="photo-h">
+            <h2 id="photo-h" style={{ fontSize: '1.15rem' }}><span className="step-num">2</span>{t('step2')}</h2>
+            <p className="small muted">{t('privacy')}</p>
+            {photoUrl && <img src={photoUrl} alt="" className="photo-preview" />}
+            <label className="btn btn-secondary">
+              📷 {photo ? t('retake') : t('takePhoto')}
+              <input type="file" accept="image/*" capture="environment" onChange={onPhoto} className="sr-only" />
+            </label>
+          </section>
 
-      {error && <p className="error">{error}</p>}
-      <button className="btn btn-primary btn-xl" onClick={submit} disabled={busy || recording}>
+          <section className="card" aria-labelledby="tell-h">
+            <h2 id="tell-h" style={{ fontSize: '1.15rem' }}><span className="step-num">3</span>{t('step3')}</h2>
+            <p className="muted small">{t('voiceHint')}</p>
+            {audioUrl ? (
+              <div className="voice-row">
+                <span>🎙 {t('voiceAdded')}</span>
+                <audio src={audioUrl} controls />
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setAudio(null); setAudioUrl('') }}>{t('removeVoice')}</button>
+              </div>
+            ) : (
+              <button type="button" className={`btn btn-secondary btn-mic ${recording ? 'is-recording' : ''}`} onClick={toggleRecording} style={{ marginBottom: 12 }}>
+                <IconMic />{recording ? `${t('recording')} ${seconds}s / ${MAX_RECORD_SECONDS}s` : t('speak')}
+              </button>
+            )}
+            <label htmlFor="note2" className="sr-only">{t('notePlaceholder')}</label>
+            <textarea id="note2" value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('notePlaceholder')} maxLength={500} rows={3} />
+            <div className="field" style={{ marginTop: 14, marginBottom: 0 }}>
+              <label htmlFor="phone2">{t('phoneLabel')}</label>
+              <input id="phone2" type="tel" inputMode="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)}
+                placeholder="98xxxxxxxx" aria-invalid={phoneBad} aria-describedby="phone2-hint" />
+              <span id="phone2-hint" className={phoneBad ? 'field-error' : 'hint'}>{phoneBad ? t('phoneInvalid') : t('phoneHint')}</span>
+            </div>
+          </section>
+        </>
+      )}
+
+      {error && <div style={{ marginTop: 16 }}><Alert kind="danger"><p>{error}</p></Alert></div>}
+      <button className="btn btn-primary btn-xl" style={{ marginTop: 18 }} onClick={submit} disabled={busy || recording}>
         {busy ? t('sending') : t('submit')}
       </button>
     </div>

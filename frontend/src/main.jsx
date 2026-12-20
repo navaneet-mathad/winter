@@ -1,7 +1,5 @@
 import React from 'react'
 import { createRoot } from 'react-dom/client'
-import { Amplify } from 'aws-amplify'
-import 'leaflet/dist/leaflet.css'
 // Self-hosted fonts (no third-party requests from reporters' phones). Latin loads now;
 // each Indian script loads only when that language is chosen (see i18n.jsx).
 import '@fontsource/anek-latin/600.css'
@@ -31,11 +29,6 @@ async function loadConfig() {
 
 loadConfig().then((cfg) => {
   window.RBC_CONFIG = cfg
-  if (cfg.userPoolId && cfg.userPoolClientId) {
-    Amplify.configure({
-      Auth: { Cognito: { userPoolId: cfg.userPoolId, userPoolClientId: cfg.userPoolClientId, loginWith: { email: true } } },
-    })
-  }
   createRoot(document.getElementById('root')).render(
     <React.StrictMode>
       <App />

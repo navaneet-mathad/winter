@@ -1,0 +1,129 @@
+import { lazy, Suspense } from 'react'
+import { Link, useParams } from 'react-router-dom'
+import { api, hoursSince } from '../api.js'
+import { CITY_BY_ID } from '../city.jsx'
+import { useLang } from '../i18n.jsx'
+import { BedMeter, bedState, CountNote, directionsUrl, sourceLabel, usePoll } from '../components/common.jsx'
+import { Alert, EmptyState, ErrorState, fmtDate, OccupancyBars, Skeleton } from '../components/ui.jsx'
+import { IconExternal, IconHelp, IconPhone, IconRoute } from '../components/icons.jsx'
+
+const ShelterMap = lazy(() => import('../components/ShelterMap.jsx'))
+
+export default function ShelterDetail() {
+  const { id } = useParams()
+  const { t } = useLang()
+  const { data, error, loading, reload } = usePoll(() => api.get(`/shelters/${encodeURIComponent(id)}`), 300000, [id])
+
+  if (loading && !data) return <div className="container page"><Skeleton lines={6} /></div>
+  if (error && /not found/i.test(error)) {
+    return (
+      <div className="container page page-narrow">
+        <EmptyState title={t('notFound')} action={<Link className="btn btn-primary" to="/shelters">{t('navFind')}</Link>} />
+      </div>
+    )
+  }
+  if (error) return <div className="container page"><ErrorState message={error} onRetry={reload} /></div>
+
+  const s = data.shelter
+  const city = CITY_BY_ID[s.city]
+  const phones = [s.phone && { n: s.phone, label: t('callShelter') }, s.agencyPhone && { n: s.agencyPhone, label: s.agencyName || t('operator') }, s.caretakerPhone && { n: s.caretakerPhone, label: t('caretaker') }].filter(Boolean)
+  const stale = s.occupied != null && hoursSince(s.occupancyAsOf) > 48
+  const st = bedState(s)
+
+  return (
+    <div className="container page">
+      <nav aria-label="Breadcrumb" className="small" style={{ marginBottom: 14 }}>
+        <Link to="/shelters">{t('navFind')}</Link> <span className="muted">/ {city?.name || s.city}</span>
+      </nav>
+
+      <div className="detail-head">
+        <div>
+          <div className="row" style={{ gap: 8, marginBottom: 8 }}>
+            <span className="badge badge-primary">{t(`cat_${s.category || 'general'}`)}</span>
+            {s.shelterType && <span className="badge badge-outline">{s.shelterType}</span>}
+            {s.acceptingNow === true && <span className="badge badge-ok"><span className="dot" />{t('acceptingNow')}</span>}
+            {s.acceptingNow === false && <span className="badge badge-danger">{t('notAccepting')}</span>}
+          </div>
+          <h1 style={{ fontSize: 'clamp(1.7rem, 3.4vw, 2.4rem)' }}>{s.name}</h1>
+          <p className="text-2" style={{ margin: 0 }}>{[s.area, city?.name].filter(Boolean).join(', ')}</p>
+        </div>
+        <div className="row">
+          <a className="btn btn-primary" href={directionsUrl(s, city?.name)} target="_blank" rel="noreferrer"><IconRoute />{t('directions')}</a>
+          {phones[0] && <a className="btn btn-secondary" href={`tel:${phones[0].n}`}><IconPhone />{t('callShelter')}</a>}
+        </div>
+      </div>
+
+      <div className="grid" style={{ gridTemplateColumns: 'minmax(0, 1.25fr) minmax(0, 1fr)', gap: 20 }}>
+        <div className="stack" style={{ minWidth: 0 }}>
+          <section className="card" aria-labelledby="beds-h">
+            <h2 id="beds-h" style={{ fontSize: '1.2rem' }}>{t('lastCount')}</h2>
+            {s.occupied == null ? (
+              <Alert kind="info"><p><b>{t('notReported')}</b></p><p className="small">{t('capacity')}: {s.capacity}. {t('hoursUnknown')}</p></Alert>
+            ) : (
+              <>
+                <div className="grid grid-3" style={{ gap: 12 }}>
+                  <div><div className="stat-num" style={{ color: st === 'full' ? 'var(--danger)' : 'var(--ok)' }}>{s.freeBeds}</div><div className="stat-label">{t('freeBeds2')}</div></div>
+                  <div><div className="stat-num">{s.occupied}</div><div className="stat-label">{t('stLastNight')}</div></div>
+                  <div><div className="stat-num">{s.capacity}</div><div className="stat-label">{t('capacity')}</div></div>
+                </div>
+                <div className="beds"><BedMeter s={s} /></div>
+                <p className="small" style={{ marginTop: 8 }}><CountNote s={s} /></p>
+                {stale && <Alert kind="warn"><p className="small">{t('staleWarn')}</p></Alert>}
+              </>
+            )}
+          </section>
+
+          <section className="card" aria-labelledby="hist-h">
+            <h2 id="hist-h" style={{ fontSize: '1.2rem' }}>{t('occupancy30')}</h2>
+            {data.history.length ? (
+              <OccupancyBars history={data.history} capacity={s.capacity}
+                labels={{ aria: t('occupancy30'), dusib: t('legendDusib'), staff: t('legendStaff'), over: t('legendOver') }} />
+            ) : <p className="muted">{t('noHistory')}</p>}
+          </section>
+
+          <section className="card" aria-labelledby="fac-h">
+            <h2 id="fac-h" style={{ fontSize: '1.2rem' }}>{t('facilities')}</h2>
+            {s.facilities?.length ? (
+              <ul className="facility-list">{s.facilities.map((f) => <li key={f} className="badge badge-outline">{t(`fac_${f}`)}</li>)}</ul>
+            ) : <p className="muted" style={{ margin: 0 }}>{t('notListed')}</p>}
+            {s.notes && <p className="text-2" style={{ marginTop: 12, marginBottom: 0 }}>{s.notes}</p>}
+          </section>
+        </div>
+
+        <div className="stack" style={{ minWidth: 0 }}>
+          {s.lat != null && (
+            <Suspense fallback={<div className="map-box short skeleton" />}>
+              <ShelterMap shelters={[s]} center={[s.lat, s.lng]} zoom={15} className="map-box short" popups={false} />
+            </Suspense>
+          )}
+          <section className="card" aria-labelledby="about-h">
+            <h2 id="about-h" style={{ fontSize: '1.2rem' }}>{t('aboutShelter')}</h2>
+            <dl className="kv">
+              <dt>{t('whoFor')}</dt><dd>{t(`cat_${s.category || 'general'}`)}</dd>
+              <dt>{t('capacity')}</dt><dd className="num">{s.capacity}</dd>
+              <dt>{t('hours')}</dt><dd>{s.hours || <span className="muted">{t('hoursUnknown')}</span>}</dd>
+              {s.area && <><dt>{t('area')}</dt><dd>{s.area}</dd></>}
+              {s.shelterType && <><dt>{t('building')}</dt><dd>{s.shelterType}</dd></>}
+              {s.agencyName && <><dt>{t('operator')}</dt><dd>{s.agencyName}</dd></>}
+              {s.openedOn && <><dt>{t('openedOn', { date: '' }).trim()}</dt><dd>{fmtDate(s.openedOn, { day: 'numeric', month: 'short', year: 'numeric' })}</dd></>}
+              {phones.length > 0 && <><dt>{t('contact')}</dt><dd>{phones.map((p) => <div key={p.n}><a href={`tel:${p.n}`} className="num">{p.n}</a> <span className="muted small">· {p.label}</span></div>)}</dd></>}
+            </dl>
+          </section>
+          {s.sourceName && (
+            <section className="card card-tight">
+              <h3 style={{ fontSize: '1rem' }}>{t('officialSource')}</h3>
+              <p className="small text-2" style={{ marginBottom: 8 }}>
+                {s.sourceName === 'DUSIB' ? 'Delhi Urban Shelter Improvement Board (DUSIB), Govt. of NCT of Delhi' : s.sourceName}
+                {s.sourceCode ? ` · NS code ${s.sourceCode}` : ''}
+                {s.occupied != null ? ` · ${sourceLabel(s)}` : ''}
+              </p>
+              {s.sourceUrl && <a className="small" href={s.sourceUrl} target="_blank" rel="noreferrer">{t('viewOnDusib')} <IconExternal width="14" height="14" /></a>}
+            </section>
+          )}
+          <Link to="/report?kind=self" className="btn btn-accent btn-block btn-lg"><IconHelp />{t('needBed')}</Link>
+        </div>
+      </div>
+      <style>{'@media (max-width: 900px) { .container.page > .grid { grid-template-columns: 1fr !important; } }'}</style>
+    </div>
+  )
+}

@@ -177,7 +177,7 @@ def nearest_shelters(lat: float, lng: float, shelters: list[dict], limit: int = 
 CATEGORIES = ["general", "women", "families", "children", "recovery", "disabled", "deaddiction"]
 PUBLIC_SHELTER_FIELDS = ["category", "shelterType", "area", "pincode", "address", "phone", "agencyName",
                          "agencyPhone", "caretakerPhone", "hours", "facilities", "notes", "acceptingNow",
-                         "occupancyAsOf", "occupancySource", "sourceName", "sourceUrl", "sourceCode",
+                         "occupancyAsOf", "occupancyNight", "occupancySource", "sourceName", "sourceUrl", "sourceCode",
                          "updatedAt", "openedOn"]
 
 

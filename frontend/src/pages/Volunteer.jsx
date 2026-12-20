@@ -1,13 +1,11 @@
-import { useEffect, useState } from 'react'
+import 'leaflet/dist/leaflet.css'
+import { useState } from 'react'
 import { NavLink, Route, Routes } from 'react-router-dom'
-import { Authenticator } from '@aws-amplify/ui-react'
-import '@aws-amplify/ui-react/styles.css'
 import { CircleMarker, MapContainer, Popup, TileLayer } from 'react-leaflet'
-import QRCode from 'qrcode'
-import { api, DEMO, inCity, timeAgo } from '../api.js'
+import { api, inCity, timeAgo } from '../api.js'
 import { useCity } from '../city.jsx'
-import { DEMO_USER } from '../demo.js'
 import { ColdWaveBanner, ImpactCounter, TILE_ATTR, TILE_URL, URGENCY_COLORS, UrgencyBadge, usePoll } from '../components/common.jsx'
+import { Dialog, EmptyState, ErrorState, SkeletonList, useToast } from '../components/ui.jsx'
 import QrScanner from '../components/QrScanner.jsx'
 import { BriefingCard, RiskLayers } from './RiskMap.jsx'
 
@@ -19,37 +17,20 @@ const STATUS_LABEL = {
   at_shelter: 'Safe at shelter',
 }
 
-function DemoAuth({ children }) {
-  return children({ signOut: () => (window.location.hash = '#/'), user: DEMO_USER })
-}
-
-export default function Volunteer() {
-  const Auth = DEMO ? DemoAuth : Authenticator
+/** Volunteer workspace (inside the signed-in dashboard). */
+export default function Volunteer({ userId }) {
   return (
-    <Auth signUpAttributes={['email']}>
-      {({ signOut, user }) => (
-        <div>
-          <div className="vol-head">
-            <div>
-              <h2>Volunteer dashboard</h2>
-              <p className="muted small">Signed in as {user?.signInDetails?.loginId}</p>
-            </div>
-            <button className="btn btn-ghost" onClick={signOut}>Sign out</button>
-          </div>
-          <nav className="tabs">
-            <NavLink end to="/volunteer">Live reports</NavLink>
-            <NavLink to="/volunteer/tonight">Tonight's plan</NavLink>
-            <NavLink to="/volunteer/qr">Shelter QR codes</NavLink>
-          </nav>
-          <ColdWaveBanner />
-          <Routes>
-            <Route index element={<LiveReports userId={user?.userId} />} />
-            <Route path="tonight" element={<Tonight />} />
-            <Route path="qr" element={<ShelterCodes />} />
-          </Routes>
-        </div>
-      )}
-    </Auth>
+    <div>
+      <nav className="tabs" aria-label="Volunteer">
+        <NavLink end to="/account/volunteer">Live reports</NavLink>
+        <NavLink to="/account/volunteer/tonight">Tonight&apos;s plan</NavLink>
+      </nav>
+      <ColdWaveBanner />
+      <Routes>
+        <Route index element={<LiveReports userId={userId} />} />
+        <Route path="tonight" element={<Tonight />} />
+      </Routes>
+    </div>
   )
 }
 
@@ -60,17 +41,18 @@ function LiveReports({ userId }) {
   const shelters = usePoll(() => api.get(inCity('/shelters', city)), 30000, [city.id])
   const [checkinFor, setCheckinFor] = useState(null)
   const [busy, setBusy] = useState('')
-  const [msg, setMsg] = useState('')
+  const toast = useToast()
   const reports = feed.data?.reports || []
+  const DONE = { accept: 'You accepted this rescue. Directions are on the card.', picked_up: 'Marked as picked up.', release: 'Released for another volunteer.' }
 
   async function act(reportId, action) {
     setBusy(reportId + action)
-    setMsg('')
     try {
       await api.authPatch(`/reports/${reportId}`, { action })
+      toast(DONE[action] || 'Updated')
       await feed.reload()
     } catch (e) {
-      setMsg(e.message)
+      toast(e.message, 'err')
     } finally {
       setBusy('')
     }
@@ -80,7 +62,7 @@ function LiveReports({ userId }) {
     <>
       <ImpactCounter />
       <div className="map-large">
-        <MapContainer key={city.id} center={[city.lat, city.lng]} zoom={11}>
+        <MapContainer key={city.id} center={[city.lat, city.lng]} zoom={11} style={{ height: '100%' }}>
           <TileLayer url={TILE_URL} attribution={TILE_ATTR} />
           <RiskLayers shelters={shelters.data?.shelters} />
           {reports.filter((r) => r.status !== 'at_shelter').map((r) => (
@@ -100,9 +82,9 @@ function LiveReports({ userId }) {
         </MapContainer>
       </div>
 
-      {feed.error && <p className="error">{feed.error}</p>}
-      {msg && <p className="error">{msg}</p>}
-      {feed.data && reports.length === 0 && <p className="card muted">No open reports in {city.name} right now. 🙏</p>}
+      {feed.error && <ErrorState message={feed.error} onRetry={feed.reload} />}
+      {feed.loading && !feed.data && <SkeletonList n={3} />}
+      {feed.data && reports.length === 0 && <EmptyState title={`No open reports in ${city.name} right now`}>New reports appear here within seconds. This page refreshes on its own.</EmptyState>}
 
       <div className="feed">
         {reports.map((r) => {
@@ -130,6 +112,13 @@ function LiveReports({ userId }) {
                 </p>
               )}
               {r.note && r.note !== r.summary && <p className="small">📝 {r.note}</p>}
+              {(r.kind === 'self' || r.phone) && (
+                <p className="small">
+                  {r.kind === 'self' && <span className="badge badge-info">Asked for themselves · {r.people || 1} {r.people > 1 ? 'people' : 'person'} · {r.need || 'general'}</span>}
+                  {r.phone && <> <a href={`tel:${r.phone}`}>📞 {r.phone}</a></>}
+                </p>
+              )}
+              {r.shelterResponse === 'accepted' && <p className="small success">Shelter confirmed a bed</p>}
               <p className="small muted">
                 {r.temperatureC != null && <>🌡 {Number(r.temperatureC).toFixed(1)}°C · </>}
                 {r.assignedShelterName && <>🏠 {r.assignedShelterName} ({r.assignedShelterDistanceKm} km)</>}
@@ -160,8 +149,8 @@ function LiveReports({ userId }) {
                     Check in at shelter
                   </button>
                 )}
-                {r.status !== 'at_shelter' && r.volunteerEmail && !mine && (
-                  <span className="muted small">Taken by {r.volunteerEmail}</span>
+                {['accepted', 'picked_up'].includes(r.status) && !mine && (
+                  <span className="muted small">Another volunteer is handling this</span>
                 )}
               </div>
             </article>
@@ -202,35 +191,32 @@ function CheckinModal({ report, shelters, onClose, onDone }) {
   }
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
-        <h3>Scan the QR code at the shelter door</h3>
-        {ok ? (
-          <p className="success">✅ {ok}</p>
-        ) : (
-          <>
-            <QrScanner onScan={(qr) => send({ qr })} />
-            <details>
-              <summary>No camera? Enter the shelter code</summary>
-              <select value={shelterId} onChange={(e) => setShelterId(e.target.value)}>
+    <Dialog title="Scan the QR code at the shelter door" onClose={onClose}
+      actions={<button className="btn btn-secondary" onClick={onClose}>Close</button>}>
+      {ok ? <p className="success" role="status">✅ {ok}</p> : (
+        <>
+          <QrScanner onScan={(qr) => send({ qr })} />
+          <details>
+            <summary style={{ cursor: 'pointer', fontWeight: 700, margin: '10px 0' }}>No camera? Enter the shelter code</summary>
+            <div className="field">
+              <label htmlFor="ck-shelter">Shelter</label>
+              <select id="ck-shelter" value={shelterId} onChange={(e) => setShelterId(e.target.value)}>
                 <option value="">Choose shelter…</option>
                 {shelters.map((s) => (
-                  <option key={s.shelterId} value={s.shelterId}>
-                    {s.name} ({s.freeBeds} free)
-                  </option>
+                  <option key={s.shelterId} value={s.shelterId}>{s.name}{s.freeBeds != null ? ` (${s.freeBeds} free)` : ''}</option>
                 ))}
               </select>
-              <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="6-character code" maxLength={6} />
-              <button className="btn btn-primary" onClick={() => send({ shelterId, code })} disabled={!shelterId || code.length < 6}>
-                Check in
-              </button>
-            </details>
-          </>
-        )}
-        {error && <p className="error">{error}</p>}
-        <button className="btn btn-ghost" onClick={onClose}>Close</button>
-      </div>
-    </div>
+            </div>
+            <div className="field">
+              <label htmlFor="ck-code">6-character code on the door poster</label>
+              <input id="ck-code" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} maxLength={6} autoComplete="off" />
+            </div>
+            <button className="btn btn-primary" onClick={() => send({ shelterId, code })} disabled={!shelterId || code.length < 6}>Check in</button>
+          </details>
+        </>
+      )}
+      {error && <p className="error" role="alert">{error}</p>}
+    </Dialog>
   )
 }
 
@@ -260,10 +246,10 @@ function Tonight() {
         </button>
       </div>
       {state === 'started' && <p className="muted small">Agent is working… the plan below refreshes on its own (about 30 s).</p>}
-      {state && !['running', 'started'].includes(state) && <p className="error">{state}</p>}
+      {state && !['running', 'started'].includes(state) && <p className="error" role="alert">{state}</p>}
       <BriefingCard briefing={briefing.data?.city === city.id ? briefing.data : null} />
       <div className="map-large">
-        <MapContainer key={city.id} center={[city.lat, city.lng]} zoom={11}>
+        <MapContainer key={city.id} center={[city.lat, city.lng]} zoom={11} style={{ height: '100%' }}>
           <TileLayer url={TILE_URL} attribution={TILE_ATTR} />
           <RiskLayers zones={briefing.data?.city === city.id ? briefing.data.zones : []} shelters={shelters.data?.shelters} />
         </MapContainer>
@@ -272,34 +258,3 @@ function Tonight() {
   )
 }
 
-// ---------------------------------------------------------------- printable shelter QR codes
-function ShelterCodes() {
-  const { city } = useCity()
-  const { data, error } = usePoll(() => api.authGet(inCity('/shelters/codes', city)), 0, [city.id])
-  const [images, setImages] = useState({})
-
-  useEffect(() => {
-    if (!data) return
-    Promise.all(data.shelters.map(async (s) => [s.shelterId, await QRCode.toDataURL(s.qr, { margin: 1, width: 220 })]))
-      .then((pairs) => setImages(Object.fromEntries(pairs)))
-  }, [data])
-
-  return (
-    <>
-      <div className="row-between">
-        <p className="muted small">{city.name}: print these and stick one at each shelter door. Volunteers scan it to confirm a safe drop-off.</p>
-        <button className="btn btn-secondary" onClick={() => window.print()}>🖨 Print</button>
-      </div>
-      {error && <p className="error">{error}</p>}
-      <div className="qr-grid">
-        {data?.shelters.map((s) => (
-          <div key={s.shelterId} className="qr-card">
-            {images[s.shelterId] && <img src={images[s.shelterId]} alt={`QR for ${s.name}`} />}
-            <b>{s.name}</b>
-            <span className="muted small">Code: {s.checkinCode} · {s.freeBeds}/{s.capacity} free</span>
-          </div>
-        ))}
-      </div>
-    </>
-  )
-}
