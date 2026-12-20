@@ -814,3 +814,14 @@ html.demo-on { --demo-h: 40px; } /* replaced by the measured height */
 .demo-prompt .btn { flex-shrink: 0; }
 .m-search .demo-prompt { margin-top: 8px; padding: 8px 10px; }
 @media (max-width: 380px) { .demo-prompt { flex-direction: column; align-items: stretch; } }
+
+/* typed location on the help form */
+.place-search { margin: 4px 0 14px; }
+.place-search .search-row { display: flex; gap: 0; margin-top: 6px; }
+.place-search .search-row input { flex: 1; min-width: 0; min-height: 48px; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.place-search .search-row .btn { border-top-left-radius: 0; border-bottom-left-radius: 0; min-height: 48px; }
+.place-results { list-style: none; padding: 0; margin: 8px 0 0; border: 1px solid var(--rule-strong); border-radius: var(--r); overflow: hidden; }
+.place-results li + li { border-top: 1px solid var(--rule); }
+.place-results button { display: block; width: 100%; text-align: start; background: var(--surface); border: 0; padding: 10px 12px; font: inherit; color: var(--text); cursor: pointer; min-height: 48px; }
+.place-results button:hover, .place-results button:focus-visible { background: var(--cream); }
+.place-results .small { display: block; }

@@ -9,6 +9,7 @@ import { IconBed, IconHelp, IconList, IconLocate, IconPhone, IconRoute, IconSear
 import { MapLegend } from '../components/MapLegend.jsx'
 import { VerifiedTag } from '../components/VerifiedTag.jsx'
 import { isDemo, setDemo } from '../demo.js'
+import { findPlace } from '../place.js'
 
 const ShelterMap = lazy(() => import('../components/ShelterMap.jsx'))
 const CATS = ['general', 'women', 'families', 'children', 'recovery', 'disabled', 'deaddiction']
@@ -64,9 +65,7 @@ function useShelterSearch() {
     if (!term) return
     setNotice(''); setBusy('search')
     try {
-      const isPin = /^\d{6}$/.test(term)
-      const res = await api.get(`/geocode?${isPin ? 'pin' : 'q'}=${encodeURIComponent(term)}`)
-      const hit = res.results?.[0]
+      const hit = (await findPlace(term, city))[0]
       if (!hit) { setNotice(t('searchNoResult', { q: term })); return }
       setPlace({ name: hit.name.split(',').slice(0, 2).join(','), lat: hit.lat, lng: hit.lng, kind: 'search' })
       setSort('distance')

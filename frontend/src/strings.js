@@ -217,6 +217,13 @@ export const EXTRA = {
     demoDetail: "This shelter is made up for demonstration. It does not exist and its location is approximate. In an emergency call 112.",
     eligNoteOther: "Based on the shelter type. Rules can vary, so call the shelter to confirm.",
     demoPromptTitle: "Show demo shelters for {city}?",
+    placeLabel: "Or type the place",
+    placePh: "Area, landmark or PIN in {city}",
+    placeFind: "Find",
+    placeHint: "For example a bus stand, market, temple or 6-digit PIN. Then drag the pin to the exact spot.",
+    placePick: "Choose the right place",
+    placeSet: "Pin placed near {place}. Drag it or tap the map to the exact spot.",
+    useMyLocation: "Use my current location",
   },
 
   hi: {
@@ -432,6 +439,13 @@ export const EXTRA = {
     demoDetail: "यह आश्रय केवल प्रदर्शन के लिए बनाया गया है। यह मौजूद नहीं है और इसका स्थान अनुमानित है। आपात स्थिति में 112 पर कॉल करें।",
     eligNoteOther: "आश्रय के प्रकार पर आधारित। नियम बदल सकते हैं, पुष्टि के लिए आश्रय को फ़ोन करें।",
     demoPromptTitle: "{city} के लिए डेमो आश्रय दिखाएँ?",
+    placeLabel: "या जगह का नाम लिखें",
+    placePh: "{city} में इलाका, पहचान की जगह या पिन",
+    placeFind: "खोजें",
+    placeHint: "जैसे बस स्टैंड, बाज़ार, मंदिर या 6 अंकों का पिन। फिर पिन को सही जगह पर खींचें।",
+    placePick: "सही जगह चुनें",
+    placeSet: "{place} के पास पिन लगाया गया। सही जगह के लिए इसे खींचें या नक्शे पर टैप करें।",
+    useMyLocation: "मेरी मौजूदा लोकेशन लें",
   },
 
   kn: {
@@ -647,5 +661,12 @@ export const EXTRA = {
     demoDetail: "ಈ ಆಶ್ರಯವನ್ನು ಪ್ರದರ್ಶನಕ್ಕಾಗಿ ರಚಿಸಲಾಗಿದೆ. ಇದು ಅಸ್ತಿತ್ವದಲ್ಲಿಲ್ಲ ಮತ್ತು ಸ್ಥಳ ಅಂದಾಜು. ತುರ್ತು ಸಂದರ್ಭದಲ್ಲಿ 112 ಗೆ ಕರೆ ಮಾಡಿ.",
     eligNoteOther: "ಆಶ್ರಯದ ಪ್ರಕಾರದ ಆಧಾರದ ಮೇಲೆ. ನಿಯಮಗಳು ಬದಲಾಗಬಹುದು, ಖಚಿತಪಡಿಸಲು ಆಶ್ರಯಕ್ಕೆ ಕರೆ ಮಾಡಿ.",
     demoPromptTitle: "{city}ಗೆ ಡೆಮೊ ಆಶ್ರಯಗಳನ್ನು ತೋರಿಸಬೇಕೆ?",
+    placeLabel: "ಅಥವಾ ಸ್ಥಳದ ಹೆಸರು ಬರೆಯಿರಿ",
+    placePh: "{city}ನಲ್ಲಿ ಪ್ರದೇಶ, ಗುರುತಿನ ಸ್ಥಳ ಅಥವಾ ಪಿನ್",
+    placeFind: "ಹುಡುಕಿ",
+    placeHint: "ಉದಾ: ಬಸ್ ನಿಲ್ದಾಣ, ಮಾರುಕಟ್ಟೆ, ದೇವಸ್ಥಾನ ಅಥವಾ 6 ಅಂಕಿಯ ಪಿನ್. ನಂತರ ಪಿನ್ ಅನ್ನು ಸರಿಯಾದ ಸ್ಥಳಕ್ಕೆ ಎಳೆಯಿರಿ.",
+    placePick: "ಸರಿಯಾದ ಸ್ಥಳ ಆಯ್ಕೆಮಾಡಿ",
+    placeSet: "{place} ಬಳಿ ಪಿನ್ ಇರಿಸಲಾಗಿದೆ. ಸರಿಯಾದ ಸ್ಥಳಕ್ಕೆ ಎಳೆಯಿರಿ ಅಥವಾ ನಕ್ಷೆಯಲ್ಲಿ ಟ್ಯಾಪ್ ಮಾಡಿ.",
+    useMyLocation: "ನನ್ನ ಈಗಿನ ಸ್ಥಳ ಬಳಸಿ",
   },
 }

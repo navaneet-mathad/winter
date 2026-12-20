@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { MapContainer, Marker, TileLayer, useMap, useMapEvents } from 'react-leaflet'
 import { api, myReports, uploadMedia } from '../api.js'
+import { findPlace, shortName } from '../place.js'
 import { nearestCity, useCity } from '../city.jsx'
 import 'leaflet/dist/leaflet.css'
 import { pinIcon, TILE_ATTR, TILE_URL } from '../components/mapkit.js'
@@ -78,21 +79,55 @@ export default function Report() {
   const recorder = useRef(null)
   const timer = useRef(null)
 
-  useEffect(() => {
+  const [focus, setFocus] = useState(null)
+  const [placeQ, setPlaceQ] = useState('')
+  const [places, setPlaces] = useState(null)
+  const [placeBusy, setPlaceBusy] = useState(false)
+  const [placeErr, setPlaceErr] = useState('')
+  const [placeName, setPlaceName] = useState('')
+
+  function locate() {
     if (!navigator.geolocation) {
       setGps('fail')
       return
     }
+    setGps('locating')
     navigator.geolocation.getCurrentPosition(
       (p) => {
-        setPos([p.coords.latitude, p.coords.longitude])
-        setCity(nearestCity(p.coords.latitude, p.coords.longitude).id)
+        const here = [p.coords.latitude, p.coords.longitude]
+        setPos(here); setFocus(here); setPlaceName('')
+        setCity(nearestCity(here[0], here[1]).id)
         setGps('ok')
       },
       () => setGps('fail'),
       { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 },
     )
-  }, [])
+  }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { locate() }, [])
+
+  async function searchPlace(e) {
+    e.preventDefault()
+    setPlaceErr(''); setPlaces(null)
+    if (!placeQ.trim()) return
+    setPlaceBusy(true)
+    try {
+      const found = await findPlace(placeQ, city)
+      if (!found.length) setPlaceErr(t('searchNoResult', { q: placeQ.trim() }))
+      else if (found.length === 1) pickPlace(found[0])
+      else setPlaces(found.slice(0, 4))
+    } catch (err) {
+      setPlaceErr(err.message)
+    } finally {
+      setPlaceBusy(false)
+    }
+  }
+
+  function pickPlace(p) {
+    const at = [p.lat, p.lng]
+    setPos(at); setFocus(at); setPlaces(null); setPlaceName(shortName(p.name))
+    if (p.city && p.city !== city.id) setCity(p.city)
+  }
 
   useEffect(() => () => clearInterval(timer.current), [])
 
@@ -209,13 +244,31 @@ export default function Report() {
 
       <section className="flow-step" aria-labelledby="where-h">
         <h2 id="where-h"><span className="step-num">1</span>{self ? t('whereYou') : t('step1')}</h2>
-        <p className={`small ${gps === 'fail' ? 'warn-text' : 'muted'}`} role="status">
-          {gps === 'locating' ? t('locating') : gps === 'ok' ? t('locationOk') : t('locationFail')}
+        <p className={`small ${gps === 'fail' && !placeName ? 'warn-text' : 'muted'}`} role="status">
+          {placeName ? t('placeSet', { place: placeName }) : gps === 'locating' ? t('locating') : gps === 'ok' ? t('locationOk') : t('locationFail')}
         </p>
+        <form className="place-search" onSubmit={searchPlace} role="search">
+          <label htmlFor="place-q" className="label">{t('placeLabel')}</label>
+          <div className="search-row">
+            <input id="place-q" value={placeQ} onChange={(e) => setPlaceQ(e.target.value)} placeholder={t('placePh', { city: city.name })}
+              autoComplete="off" enterKeyHint="search" aria-describedby="place-hint" />
+            <button type="submit" className="btn btn-primary" disabled={placeBusy}>{placeBusy ? t('locating') : t('placeFind')}</button>
+          </div>
+          <p id="place-hint" className="small muted" style={{ margin: '6px 0 0' }}>{t('placeHint')}</p>
+          {placeErr && <p className="small warn-text" role="alert" style={{ margin: '6px 0 0' }}>{placeErr}</p>}
+          {places && (
+            <ul className="place-results" aria-label={t('placePick')}>
+              {places.map((p) => (
+                <li key={`${p.lat},${p.lng}`}><button type="button" onClick={() => pickPlace(p)}>{shortName(p.name)}<span className="small muted">{p.name.split(',').slice(3, 5).join(',')}</span></button></li>
+              ))}
+            </ul>
+          )}
+          {gps !== 'locating' && <button type="button" className="linkish small" style={{ marginTop: 8 }} onClick={locate}>{t('useMyLocation')}</button>}
+        </form>
         <div className="map-small">
           <MapContainer key={pos ? 'gps' : city.id} center={pos || [city.lat, city.lng]} zoom={pos ? 17 : 12} scrollWheelZoom={false} style={{ height: '100%' }}>
             <TileLayer url={TILE_URL} attribution={TILE_ATTR} />
-            <Recenter pos={gps === 'ok' ? pos : null} />
+            <Recenter pos={focus} />
             <ClickToPlace onPick={setPos} />
             {pos && (
               <Marker position={pos} icon={pinIcon} draggable

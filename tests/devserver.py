@@ -121,6 +121,10 @@ def fake_geocode(qs):
     q = (qs.get("pin") or qs.get("q") or "").lower()
     if q in ("110001", "connaught place"):
         return public_api.response(200, {"results": [{"name": "Connaught Place, New Delhi, 110001", "lat": 28.6315, "lng": 77.2167, "city": "delhi"}]})
+    if q == "majestic, bengaluru":
+        return public_api.response(200, {"results": [
+            {"name": "Majestic, Gandhi Nagar, Bengaluru, Bangalore North, Karnataka, 560009", "lat": 12.9767, "lng": 77.5713, "city": "bengaluru"},
+            {"name": "Majestic Bus Station, Kempegowda, Bengaluru, Karnataka, 560009", "lat": 12.9776, "lng": 77.5726, "city": "bengaluru"}]})
     return public_api.response(200, {"results": []})
 
 
