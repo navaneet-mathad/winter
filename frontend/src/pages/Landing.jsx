@@ -60,11 +60,16 @@ function LivePanel() {
 function Stats() {
   const { t } = useLang()
   const { data, error, reload } = usePoll(() => api.get('/overview'), 300000, [])
+  const nights = usePoll(() => api.get('/shelters?city=delhi'), 300000, [])
   const delhi = data?.cities?.find((c) => c.city === 'delhi')
+  const nightList = (nights.data?.shelters || []).map((s) => s.occupancyNight).filter(Boolean).sort()
   const cells = data ? [
     { n: data.totals.shelters, label: t('stShelters') },
     { n: data.totals.capacity, label: t('stCapacity') },
-    delhi?.latestNight ? { n: delhi.reportedOccupied, label: t('stLastNight'), note: t('stLastNightNote', { date: fmtDate(delhi.latestNight) }) } : null,
+    delhi?.latestNight && nightList.length ? {
+      n: delhi.reportedOccupied, label: t('stLastNight'),
+      note: t('stLastNightNote', { from: fmtDate(nightList[0]), to: fmtDate(nightList[nightList.length - 1]), n: delhi.reportedShelters, total: delhi.shelters }),
+    } : null,
     { n: data.totals.reportsLast24h, label: t('stReports') },
     { n: data.totals.shelteredLast24h, label: t('stSheltered') },
     { n: data.totals.citiesCovered, label: t('stCities') },

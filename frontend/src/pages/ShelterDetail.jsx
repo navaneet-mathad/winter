@@ -63,7 +63,7 @@ export default function ShelterDetail() {
               <>
                 <div className="grid grid-3" style={{ gap: 12 }}>
                   <div><div className="stat-num" style={{ color: st === 'full' ? 'var(--danger)' : 'var(--ok)' }}>{s.freeBeds}</div><div className="stat-label">{t('freeBeds2')}</div></div>
-                  <div><div className="stat-num">{s.occupied}</div><div className="stat-label">{t('stLastNight')}</div></div>
+                  <div><div className="stat-num">{s.occupied}</div><div className="stat-label">{t('peopleCounted')}</div></div>
                   <div><div className="stat-num">{s.capacity}</div><div className="stat-label">{t('capacity')}</div></div>
                 </div>
                 <div className="beds"><BedMeter s={s} /></div>

@@ -31,10 +31,10 @@ with sync_playwright() as pw:
 
     print("landing")
     p = page_for(b)
-    p.goto(BASE + "/"); p.wait_for_selector("text=Most free beds last night")
+    p.goto(BASE + "/"); p.wait_for_selector("text=Most free beds")
     p.wait_for_selector(".stat-num"); p.wait_for_timeout(800)
     check(p.locator(".stat-num").first.inner_text().strip() == "40", "stats show real shelter count from API")
-    check(p.locator("text=people stayed last night").count() == 1, "last-night stat present with note")
+    check(p.locator("text=people staying in shelters").count() == 1, "last-night stat present with note")
     check(p.locator(".mini-list li").count() == 4, "live panel lists top 4 shelters")
     check(p.locator("a[href='tel:112']").count() >= 1, "112 helpline link")
     check(p.locator("details").count() == 6, "6 FAQs")
