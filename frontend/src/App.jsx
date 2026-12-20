@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { isDemo, setDemo } from './demo.js'
 import { HashRouter, Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { CityPicker, CityProvider } from './city.jsx'
 import { LangProvider, LanguagePicker, useLang } from './i18n.jsx'
@@ -73,6 +74,32 @@ function TabBar() {
   )
 }
 
+/** Always visible while demo data is on, so nobody mistakes a made-up shelter for a real one. */
+function DemoBar() {
+  const { t } = useLang()
+  const on = isDemo()
+  const ref = useRef(null)
+  useEffect(() => {
+    const root = document.documentElement
+    root.classList.toggle('demo-on', on)
+    if (!on || !ref.current) return undefined
+    const set = () => root.style.setProperty('--demo-h', `${ref.current.offsetHeight}px`)
+    set()
+    const ro = new ResizeObserver(set)
+    ro.observe(ref.current)
+    return () => { ro.disconnect(); root.style.removeProperty('--demo-h') }
+  }, [on])
+  if (!on) return null
+  return (
+    <div className="demo-bar" role="status" ref={ref}>
+      <div className="container">
+        <span><b>{t('demoTag')}</b> {t('demoBar')}</span>
+        <button type="button" className="linkish" onClick={() => setDemo(false)}>{t('demoTurnOff')}</button>
+      </div>
+    </div>
+  )
+}
+
 /** Shown when the phone is offline: saved data stays visible, always with its date. */
 function OfflineBar() {
   const { t } = useLang()
@@ -115,6 +142,7 @@ function Footer() {
               <li><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">{t('footDataOsm')}</a></li>
               <li><a href="https://open-meteo.com/" target="_blank" rel="noreferrer">{t('footDataMeteo')}</a></li>
               <li><a href={GITHUB} target="_blank" rel="noreferrer">{t('footSource')}</a></li>
+              <li><button type="button" className="linkish" onClick={() => setDemo(!isDemo())}>{isDemo() ? t('demoHide') : t('demoShow')}</button></li>
             </ul>
           </div>
           <div>
@@ -161,6 +189,7 @@ function Shell() {
       <a href="#main" className="skip-link" onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus() }}>{t('skip')}</a>
       <Header />
       <OfflineBar />
+      <DemoBar />
       <main id="main" tabIndex={-1} style={{ outline: 'none' }}>
         <Suspense fallback={<Fallback />}>
           <Routes>

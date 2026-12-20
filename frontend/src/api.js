@@ -37,7 +37,12 @@ export const devToken = () => (import.meta.env.DEV ? localStorage.getItem('rbc-d
 export const authConfigured = () => !!(devToken() || (window.RBC_CONFIG && window.RBC_CONFIG.userPoolId && window.RBC_CONFIG.userPoolClientId))
 
 export const api = {
-  get: (p) => request('GET', p),
+  get: async (p) => {
+    const m = p.match(/^\/shelters\/(demo-[^/?]+)$/)
+    const demo = await import('./demo.js')
+    if (m) return demo.demoShelter(decodeURIComponent(m[1]))
+    return demo.withDemo(p, await request('GET', p))
+  },
   post: (p, b) => request('POST', p, b),
   authGet: (p) => request('GET', p, undefined, true),
   authPost: (p, b) => request('POST', p, b ?? {}, true),

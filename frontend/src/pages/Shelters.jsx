@@ -8,6 +8,7 @@ import { Alert, Dialog, EmptyState, ErrorState, SkeletonList, useToast } from '.
 import { IconBed, IconHelp, IconList, IconLocate, IconPhone, IconRoute, IconSearch } from '../components/icons.jsx'
 import { MapLegend } from '../components/MapLegend.jsx'
 import { VerifiedTag } from '../components/VerifiedTag.jsx'
+import { isDemo, setDemo } from '../demo.js'
 
 const ShelterMap = lazy(() => import('../components/ShelterMap.jsx'))
 const CATS = ['general', 'women', 'families', 'children', 'recovery', 'disabled', 'deaddiction']
@@ -198,8 +199,12 @@ function Empty({ S }) {
   if (S.poll.data && S.all.length === 0) {
     return (
       <EmptyState icon={IconBed} title={t('noSheltersCity', { city: city.name })}
-        action={<Link className="btn btn-accent" to="/report"><IconHelp />{t('ctaReport')}</Link>}>
+        action={<div className="row" style={{ justifyContent: 'center' }}>
+          <Link className="btn btn-accent" to="/report"><IconHelp />{t('ctaReport')}</Link>
+          {!isDemo() && city.id !== 'delhi' && <button type="button" className="btn btn-secondary" onClick={() => setDemo(true)}>{t('demoShowCity')}</button>}
+        </div>}>
         {t('noSheltersCityHint', { city: city.name })}
+        {!isDemo() && city.id !== 'delhi' && <span className="small muted" style={{ display: 'block', marginTop: 8 }}>{t('demoExplain')}</span>}
       </EmptyState>
     )
   }

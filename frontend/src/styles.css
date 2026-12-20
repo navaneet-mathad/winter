@@ -797,3 +797,14 @@ a.req-card:hover { border-left-color: var(--primary); }
 .feed { grid-template-columns: minmax(0, 1fr); }
 .report-card { min-width: 0; overflow-wrap: anywhere; }
 .report-card .card-actions { flex-wrap: wrap; }
+
+/* demo data */
+:root { --demo-h: 0px; }
+html.demo-on { --demo-h: 40px; } /* replaced by the measured height */
+.demo-bar { background: #7a4a12; color: #fff7ec; font-size: 0.86rem; min-height: 40px; display: flex; align-items: center; }
+.demo-bar .container { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding-top: 6px; padding-bottom: 6px; }
+.demo-bar b { background: #fff7ec; color: #7a4a12; padding: 1px 6px; border-radius: 2px; letter-spacing: 0.06em; margin-right: 4px; }
+.demo-bar .linkish { color: #fff7ec; white-space: nowrap; font-weight: 600; }
+.vtag.demo { color: #9a5a12; }
+.m-discover { height: calc(100dvh - var(--header-h) - 66px - env(safe-area-inset-bottom) - var(--demo-h)); }
+@media (max-width: 480px) { .demo-bar { font-size: 0.78rem; } }

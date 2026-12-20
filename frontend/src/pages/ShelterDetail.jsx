@@ -31,8 +31,10 @@ export default function ShelterDetail() {
   const stale = s.occupied != null && hoursSince(s.occupancyAsOf) > 48
   const st = bedState(s)
 
+  const fallback = s.city === 'delhi' ? '14461' : null
   return (
     <div className="has-sticky">
+      {s.isDemo && <div className="container" style={{ paddingTop: 16 }}><Alert kind="warn"><b>{t('demoTag')}</b> {t('demoDetail')}</Alert></div>}
       <div className="detail-hero">
         <div className="container">
           <nav aria-label="Breadcrumb" className="small" style={{ marginBottom: 14 }}>
@@ -90,7 +92,7 @@ export default function ShelterDetail() {
             <section className="block" aria-labelledby="elig-h">
               <h2 id="elig-h">{t('eligibility')}</h2>
               <p className="text-2" style={{ margin: 0 }}>{t(`elig_${s.category || 'general'}`)}</p>
-              <p className="small muted" style={{ marginTop: 8 }}>{t('eligNote')}</p>
+              <p className="small muted" style={{ marginTop: 8 }}>{t(s.sourceName === 'DUSIB' ? 'eligNote' : 'eligNoteOther')}</p>
             </section>
 
             <section className="block" aria-labelledby="fac-h">
@@ -143,7 +145,7 @@ export default function ShelterDetail() {
         <a className="btn btn-primary" href={directionsUrl(s, city?.name)} target="_blank" rel="noreferrer"><IconRoute />{t('getDirections')}</a>
         {phones[0]
           ? <a className="btn btn-secondary" href={`tel:${phones[0].n}`}><IconPhone />{t('contactShelter')}</a>
-          : <a className="btn btn-secondary" href="tel:14461"><IconPhone />14461</a>}
+          : <a className="btn btn-secondary" href={`tel:${fallback || '112'}`}><IconPhone />{fallback || '112'}</a>}
         <Link className="btn btn-accent" to="/report?kind=self"><IconHelp />{t('requestAssistance')}</Link>
       </div>
     </div>
