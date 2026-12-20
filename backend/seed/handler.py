@@ -1,12 +1,11 @@
-"""CloudFormation custom resource: load sample shelters + risk zones for all cities when the stack
-is created, then run the first cold-wave check and briefing. Lets the whole app deploy from the AWS
-console without CloudShell or a local CLI."""
+"""CloudFormation custom resource: prepares data when the stack is created or its DataVersion changes.
+Removes the old generated sample shelters, adds risk-zone areas, then starts the real-data sync,
+the cold-wave check and the first briefing. Lets the app deploy from the AWS console alone."""
 from __future__ import annotations
 
 import json
 import os
 import random
-import secrets
 import urllib.request
 from decimal import Decimal
 
@@ -27,34 +26,39 @@ def respond(event, context, status, reason=""):
 
 
 def seed_all() -> dict:
+    """Version 2: remove the generated sample shelters (never real), keep risk-zone areas for the
+    risk map, then load real shelters from the DUSIB public report via the sync function."""
     ddb = boto3.resource("dynamodb")
     shelters = ddb.Table(os.environ["SHELTERS_TABLE"])
     state = ddb.Table(os.environ["STATE_TABLE"])
-    rng = random.Random(42)
+    removed = 0
+    scan = {"ProjectionExpression": "shelterId, isSampleData, sourceName"}
+    resp = shelters.scan(**scan)
+    items = resp.get("Items", [])
+    while "LastEvaluatedKey" in resp:
+        resp = shelters.scan(ExclusiveStartKey=resp["LastEvaluatedKey"], **scan)
+        items.extend(resp.get("Items", []))
+    with shelters.batch_writer() as bw:
+        for it in items:
+            if it.get("isSampleData") or (not it.get("sourceName")):
+                bw.delete_item(Key={"shelterId": it["shelterId"]})
+                removed += 1
     d = lambda x: Decimal(str(x))
-    n_shelters = n_zones = 0
-    with shelters.batch_writer(overwrite_by_pkeys=["shelterId"]) as bw:
-        for city in data.CITIES:
-            if city["id"] == "delhi":
-                rows = [(f"dl-{i:02d}", n, a, la, lo, c) for i, (n, a, la, lo, c) in enumerate(data.SHELTERS, 1)]
-                zones = data.ZONES
-            else:
-                rows, zones = data.city_layout(city, rng)
-            for sid, name, area, lat, lng, cap in rows:
-                bw.put_item(Item={
-                    "shelterId": sid, "city": city["id"], "name": f"{name} (sample)", "area": area,
-                    "lat": d(lat), "lng": d(lng), "capacity": cap,
-                    "occupied": int(cap * rng.uniform(0.55, 0.97)),
-                    "checkinCode": secrets.token_hex(3).upper(), "isSampleData": True,
-                })
-                n_shelters += 1
-            state.put_item(Item={"pk": f"zones#{city['id']}", "city": city["id"], "zones": [
-                {"zoneId": z, "name": n, "lat": d(la), "lng": d(lo)} for z, n, la, lo in zones]})
-            n_zones += len(zones)
+    rng = random.Random(42)
+    n_zones = 0
+    for city in data.CITIES:
+        pk = f"zones#{city['id']}"
+        if state.get_item(Key={"pk": pk}).get("Item"):
+            continue
+        zones = data.ZONES if city["id"] == "delhi" else data.city_layout(city, rng)[1]
+        state.put_item(Item={"pk": pk, "city": city["id"], "zones": [
+            {"zoneId": z, "name": n, "lat": d(la), "lng": d(lo)} for z, n, la, lo in zones]})
+        n_zones += len(zones)
     lam = boto3.client("lambda")
-    for fn in ("COLDWAVE_FUNCTION", "BRIEFING_FUNCTION"):
-        lam.invoke(FunctionName=os.environ[fn], InvocationType="Event", Payload=b"{}")
-    return {"shelters": n_shelters, "zones": n_zones}
+    for fn in ("SYNC_FUNCTION", "COLDWAVE_FUNCTION", "BRIEFING_FUNCTION"):
+        if os.environ.get(fn):
+            lam.invoke(FunctionName=os.environ[fn], InvocationType="Event", Payload=b"{}")
+    return {"removedSampleShelters": removed, "zonesAdded": n_zones}
 
 
 def handler(event, context):

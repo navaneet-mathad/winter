@@ -47,6 +47,14 @@ def state_table():
     return table("STATE_TABLE")
 
 
+def members_table():
+    return table("MEMBERS_TABLE")
+
+
+def history_table():
+    return table("HISTORY_TABLE")
+
+
 def scan_all(tbl, **kwargs) -> list[dict]:
     items, resp = [], tbl.scan(**kwargs)
     items.extend(resp.get("Items", []))
@@ -128,14 +136,26 @@ def haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
     return 2 * r * math.asin(math.sqrt(a))
 
 
+def has_location(shelter: dict) -> bool:
+    return shelter.get("lat") is not None and shelter.get("lng") is not None
+
+
 def free_beds(shelter: dict) -> int:
+    """Free beds by the latest known count. 0 when the occupancy has never been reported."""
+    if shelter.get("occupied") is None:
+        return 0
     return max(0, int(shelter.get("capacity", 0)) - int(shelter.get("occupied", 0)))
 
 
 def nearest_shelters(lat: float, lng: float, shelters: list[dict], limit: int = 3,
-                     need_beds: bool = True) -> list[dict]:
+                     need_beds: bool = True, exclude: set[str] | None = None) -> list[dict]:
+    """Closest shelters that have a map location (and, by default, free beds by the latest report)."""
     ranked = []
     for s in shelters:
+        if not has_location(s) or (exclude and s["shelterId"] in exclude):
+            continue
+        if s.get("status", "active") != "active":
+            continue
         beds = free_beds(s)
         if need_beds and beds <= 0:
             continue
@@ -153,19 +173,89 @@ def nearest_shelters(lat: float, lng: float, shelters: list[dict], limit: int = 
     return ranked[:limit]
 
 
+# Who a shelter is for. DUSIB "Purpose" values map onto these.
+CATEGORIES = ["general", "women", "families", "children", "recovery", "disabled", "deaddiction"]
+PUBLIC_SHELTER_FIELDS = ["category", "shelterType", "area", "pincode", "address", "phone", "agencyName",
+                         "agencyPhone", "caretakerPhone", "hours", "facilities", "notes", "acceptingNow",
+                         "occupancyAsOf", "occupancySource", "sourceName", "sourceUrl", "sourceCode",
+                         "updatedAt", "openedOn"]
+
+
 def public_shelter(s: dict) -> dict:
-    """Shelter fields that are safe to show to anyone (no check-in code)."""
-    return {
+    """Shelter fields that are safe to show to anyone (never the check-in code)."""
+    out = {
         "shelterId": s["shelterId"],
+        "city": s.get("city", ""),
         "name": s["name"],
-        "area": s.get("area", ""),
-        "lat": float(s["lat"]),
-        "lng": float(s["lng"]),
+        "lat": float(s["lat"]) if has_location(s) else None,
+        "lng": float(s["lng"]) if has_location(s) else None,
         "capacity": int(s.get("capacity", 0)),
-        "occupied": int(s.get("occupied", 0)),
-        "freeBeds": free_beds(s),
-        "isSampleData": bool(s.get("isSampleData", True)),
+        "occupied": int(s["occupied"]) if s.get("occupied") is not None else None,
+        "freeBeds": free_beds(s) if s.get("occupied") is not None else None,
+        "status": s.get("status", "active"),
     }
+    for k in PUBLIC_SHELTER_FIELDS:
+        if s.get(k) not in (None, "", []):
+            out[k] = s[k]
+    return out
+
+
+# ------------------------------------------------------------------ roles
+ROLES = ["citizen", "volunteer", "shelter_admin", "gov_admin"]
+
+
+def claims_of(event: dict) -> dict:
+    return event.get("requestContext", {}).get("authorizer", {}).get("jwt", {}).get("claims", {}) or {}
+
+
+def admin_emails() -> set[str]:
+    return {e.strip().lower() for e in os.environ.get("ADMIN_EMAILS", "").split(",") if e.strip()}
+
+
+def current_member(event: dict) -> dict | None:
+    """The signed-in person with their roles. Roles live in the Members table (server side) and are
+    granted only by a government admin; the ADMIN_EMAILS list bootstraps the first admin."""
+    c = claims_of(event)
+    sub = c.get("sub")
+    if not sub:
+        return None
+    email = (c.get("email") or "").lower()
+    verified = str(c.get("email_verified", "")).lower() == "true"
+    item = members_table().get_item(Key={"userId": sub}).get("Item") or {}
+    roles = set(item.get("roles") or []) | {"citizen"}
+    if verified and email and email in admin_emails():
+        roles.add("gov_admin")
+    return {"id": sub, "email": email, "name": item.get("name") or c.get("name") or "",
+            "roles": sorted(roles), "shelterIds": list(item.get("shelterIds") or []), "item": item}
+
+
+class Forbidden(Exception):
+    pass
+
+
+def require(member: dict | None, *roles: str) -> dict:
+    if not member:
+        raise Forbidden("Sign in required")
+    if not set(roles) & set(member["roles"]):
+        raise Forbidden("Your account doesn't have access to this. Ask a government admin for the role.")
+    return member
+
+
+def can_manage_shelter(member: dict, shelter_id: str) -> bool:
+    return "gov_admin" in member["roles"] or ("shelter_admin" in member["roles"]
+                                             and shelter_id in member["shelterIds"])
+
+
+def record_history(shelter: dict, occupied: int, capacity: int, source: str, as_of: str) -> None:
+    """One occupancy point per shelter per day (by date of as_of), newest report wins for that day."""
+    try:
+        history_table().put_item(Item={
+            "shelterId": shelter["shelterId"], "date": as_of[:10], "occupied": int(occupied),
+            "capacity": int(capacity), "source": source, "asOf": as_of, "city": shelter.get("city", ""),
+            "expiresAt": int(now().timestamp()) + 400 * 24 * 3600,
+        })
+    except Exception as exc:  # history must never block a bed update
+        print(json.dumps({"msg": "history write failed", "error": repr(exc)}))
 
 
 # ------------------------------------------------------------------ cities (all of India)

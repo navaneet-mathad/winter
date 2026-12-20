@@ -124,7 +124,8 @@ def compute_zone_risks(city_id: str, shared: dict | None = None) -> list[dict]:
         n_reports = sum(1 for r in recent
                         if haversine_km(z["lat"], z["lng"], float(r["lat"]), float(r["lng"])) <= ZONE_RADIUS_KM)
         beds = sum(free_beds(s) for s in shelters
-                   if haversine_km(z["lat"], z["lng"], float(s["lat"]), float(s["lng"])) <= SHELTER_RADIUS_KM)
+                   if s.get("lat") is not None and s.get("lng") is not None and s.get("occupied") is not None
+                   and haversine_km(z["lat"], z["lng"], float(s["lat"]), float(s["lng"])) <= SHELTER_RADIUS_KM)
         score = risk_score(t, n_reports, beds)
         out.append({"zoneId": z["zoneId"], "name": z["name"], "lat": z["lat"], "lng": z["lng"],
                     "tonightMinC": t, "reportsLast7Days": n_reports, "freeBedsNearby": beds,
@@ -169,8 +170,10 @@ def ai_briefing(zones: list[dict], city_id: str) -> dict:
     def get_shelter_capacity() -> list:
         """Every shelter with capacity, occupied and free beds."""
         return [{"name": s["name"], "area": s.get("area", ""), "capacity": int(s["capacity"]),
-                 "occupied": int(s["occupied"]), "freeBeds": free_beds(s)}
-                for s in scan_all(shelters_table(), FilterExpression=Attr("city").eq(city_id))]
+                 "occupiedLastReported": int(s["occupied"]), "freeBedsLastReported": free_beds(s),
+                 "reportedFor": s.get("occupancyNight") or s.get("occupancyAsOf", "")}
+                for s in scan_all(shelters_table(), FilterExpression=Attr("city").eq(city_id))
+                if s.get("occupied") is not None and s.get("status", "active") == "active"]
 
     agent = Agent(
         model=BedrockModel(model_id=os.environ["BEDROCK_MODEL_ID"], temperature=0.3, max_tokens=1200),

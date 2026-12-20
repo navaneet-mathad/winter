@@ -2,7 +2,7 @@ AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
 Description: >
   Raat Basera Connect - anyone can report a person sleeping out in the cold
-  (photo, voice in Indian languages, or text) in 79 Indian cities. AI agents triage each report,
+  (photo, voice in Indian languages, or text) in 79 Indian cities, find night shelters (real DUSIB data for Delhi). AI agents triage each report,
   blur faces, forecast tonight's risk zones and help volunteers get people to
   the nearest night shelter with free beds.
 
@@ -29,6 +29,17 @@ Parameters:
     Default: "6"
     Description: Cold-wave mode turns on when the city temperature is at or below this value (deg C).
 
+  AdminEmails:
+    Type: String
+    Default: ""
+    Description: >
+      Comma-separated email addresses that become government admins when they sign in with a
+      verified email. Government admins then grant every other role from the dashboard.
+  SiteOrigin:
+    Type: String
+    Default: "*"
+    Description: Website origin allowed to upload photos/voice notes (e.g. https://main.xxxx.amplifyapp.com).
+
 Conditions:
   HasAlertEmail: !Not [!Equals [!Ref AlertEmail, ""]]
 
@@ -53,6 +64,8 @@ Globals:
         DEFAULT_CITY: !Ref DefaultCity
         COLD_WAVE_THRESHOLD_C: !Ref ColdWaveThresholdC
         BEDROCK_MODEL_ID: !Ref BedrockModelId
+        MEMBERS_TABLE: !Ref MembersTable
+        HISTORY_TABLE: !Ref HistoryTable
 
 Resources:
   # ------------------------------------------------------------------ shared code
@@ -73,12 +86,18 @@ Resources:
         - { AttributeName: reportId, AttributeType: S }
         - { AttributeName: status, AttributeType: S }
         - { AttributeName: createdAt, AttributeType: S }
+        - { AttributeName: reporterId, AttributeType: S }
       KeySchema:
         - { AttributeName: reportId, KeyType: HASH }
       GlobalSecondaryIndexes:
         - IndexName: byStatus
           KeySchema:
             - { AttributeName: status, KeyType: HASH }
+            - { AttributeName: createdAt, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+        - IndexName: byReporter
+          KeySchema:
+            - { AttributeName: reporterId, KeyType: HASH }
             - { AttributeName: createdAt, KeyType: RANGE }
           Projection: { ProjectionType: ALL }
       StreamSpecification:
@@ -95,6 +114,33 @@ Resources:
         - { AttributeName: shelterId, AttributeType: S }
       KeySchema:
         - { AttributeName: shelterId, KeyType: HASH }
+
+  # who has which role (granted by government admins) and pending role requests
+  MembersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: userId, AttributeType: S }
+      KeySchema:
+        - { AttributeName: userId, KeyType: HASH }
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+
+  # one occupancy point per shelter per day (DUSIB nightly report or shelter staff update)
+  HistoryTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: shelterId, AttributeType: S }
+        - { AttributeName: date, AttributeType: S }
+      KeySchema:
+        - { AttributeName: shelterId, KeyType: HASH }
+        - { AttributeName: date, KeyType: RANGE }
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
 
   # small key/value table: cold-wave state, risk zones, latest briefing
   StateTable:
@@ -130,7 +176,7 @@ Resources:
       CorsConfiguration:
         CorsRules:
           - AllowedMethods: [POST, GET]
-            AllowedOrigins: ["*"]
+            AllowedOrigins: [!Ref SiteOrigin]
             AllowedHeaders: ["*"]
             MaxAge: 3000
 
@@ -170,6 +216,12 @@ Resources:
       ExplicitAuthFlows:
         - ALLOW_USER_SRP_AUTH
         - ALLOW_REFRESH_TOKEN_AUTH
+      PreventUserExistenceErrors: ENABLED
+      EnableTokenRevocation: true
+      IdTokenValidity: 60
+      AccessTokenValidity: 60
+      RefreshTokenValidity: 30
+      TokenValidityUnits: { IdToken: minutes, AccessToken: minutes, RefreshToken: days }
 
   # ------------------------------------------------------------------ API
   HttpApi:
@@ -183,6 +235,16 @@ Resources:
         AllowOrigins: ["*"]
         AllowHeaders: [Content-Type, Authorization]
         AllowMethods: [GET, POST, PATCH, OPTIONS]
+      RouteSettings:
+        "POST /reports":
+          ThrottlingBurstLimit: 5
+          ThrottlingRateLimit: 2
+        "POST /uploads":
+          ThrottlingBurstLimit: 5
+          ThrottlingRateLimit: 2
+        "GET /geocode":
+          ThrottlingBurstLimit: 3
+          ThrottlingRateLimit: 1
       Auth:
         Authorizers:
           VolunteerJwt:
@@ -200,7 +262,8 @@ Resources:
       Policies:
         - DynamoDBCrudPolicy: { TableName: !Ref ReportsTable }
         - DynamoDBReadPolicy: { TableName: !Ref SheltersTable }
-        - DynamoDBReadPolicy: { TableName: !Ref StateTable }
+        - DynamoDBCrudPolicy: { TableName: !Ref StateTable }
+        - DynamoDBReadPolicy: { TableName: !Ref HistoryTable }
         - S3WritePolicy: { BucketName: !Ref MediaBucket }
       Events:
         CreateUpload:
@@ -251,18 +314,42 @@ Resources:
             ApiId: !Ref HttpApi
             Path: /briefing
             Method: GET
+        ShelterDetail:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /shelters/{id}
+            Method: GET
+        Overview:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /overview
+            Method: GET
+        Geocode:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /geocode
+            Method: GET
 
+  # Signed-in API for every role (citizen, volunteer, shelter admin, government admin).
+  # Kept under its original name so the deployed function is updated in place.
   VolunteerApiFunction:
     Type: AWS::Serverless::Function
     Properties:
       CodeUri: backend/api/
-      Handler: volunteer.handler
+      Handler: app.handler
       Environment:
         Variables:
           BRIEFING_FUNCTION: !Ref BriefingFunction
+          ADMIN_EMAILS: !Ref AdminEmails
       Policies:
         - DynamoDBCrudPolicy: { TableName: !Ref ReportsTable }
         - DynamoDBCrudPolicy: { TableName: !Ref SheltersTable }
+        - DynamoDBCrudPolicy: { TableName: !Ref MembersTable }
+        - DynamoDBCrudPolicy: { TableName: !Ref HistoryTable }
+        - DynamoDBReadPolicy: { TableName: !Ref StateTable }
         - S3ReadPolicy: { BucketName: !Ref MediaBucket }
         - LambdaInvokePolicy: { FunctionName: !Ref BriefingFunction }
       Events:
@@ -295,6 +382,110 @@ Resources:
           Properties:
             ApiId: !Ref HttpApi
             Path: /briefing
+            Method: POST
+            Auth:
+              Authorizer: VolunteerJwt
+        GetMe:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /me
+            Method: GET
+            Auth:
+              Authorizer: VolunteerJwt
+        UpdateMe:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /me
+            Method: PATCH
+            Auth:
+              Authorizer: VolunteerJwt
+        RoleRequest:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /me/role-request
+            Method: POST
+            Auth:
+              Authorizer: VolunteerJwt
+        MyReports:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /me/reports
+            Method: GET
+            Auth:
+              Authorizer: VolunteerJwt
+        CreateMyReport:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /me/reports
+            Method: POST
+            Auth:
+              Authorizer: VolunteerJwt
+        ManagedShelters:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /manage/shelters
+            Method: GET
+            Auth:
+              Authorizer: VolunteerJwt
+        UpdateShelter:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /manage/shelters/{id}
+            Method: PATCH
+            Auth:
+              Authorizer: VolunteerJwt
+        ShelterRequests:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /manage/requests
+            Method: GET
+            Auth:
+              Authorizer: VolunteerJwt
+        RespondRequest:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /manage/requests/{id}
+            Method: POST
+            Auth:
+              Authorizer: VolunteerJwt
+        GovOverview:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /gov/overview
+            Method: GET
+            Auth:
+              Authorizer: VolunteerJwt
+        GovMembers:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /gov/members
+            Method: GET
+            Auth:
+              Authorizer: VolunteerJwt
+        GovChangeMember:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /gov/members/{id}
+            Method: POST
+            Auth:
+              Authorizer: VolunteerJwt
+        GovCreateShelter:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /gov/shelters
             Method: POST
             Auth:
               Authorizer: VolunteerJwt
@@ -381,6 +572,25 @@ Resources:
           Properties:
             ScheduleExpression: rate(30 minutes)
 
+  # ------------------------------------------------------------------ real shelter data (DUSIB, Delhi)
+  SyncFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: backend/sync/
+      Handler: handler.handler
+      Timeout: 600
+      MemorySize: 512
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref SheltersTable }
+        - DynamoDBCrudPolicy: { TableName: !Ref HistoryTable }
+        - DynamoDBCrudPolicy: { TableName: !Ref StateTable }
+      Events:
+        Every3Hours:
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: cron(15 */3 * * ? *)
+            ScheduleExpressionTimezone: Asia/Kolkata
+
   # ------------------------------------------------------------------ first-run data (no CLI needed)
   SeedFunction:
     Type: AWS::Serverless::Function
@@ -393,9 +603,11 @@ Resources:
         Variables:
           COLDWAVE_FUNCTION: !Ref ColdWaveFunction
           BRIEFING_FUNCTION: !Ref BriefingFunction
+          SYNC_FUNCTION: !Ref SyncFunction
       Policies:
         - DynamoDBCrudPolicy: { TableName: !Ref SheltersTable }
         - DynamoDBCrudPolicy: { TableName: !Ref StateTable }
+        - LambdaInvokePolicy: { FunctionName: !Ref SyncFunction }
         - LambdaInvokePolicy: { FunctionName: !Ref ColdWaveFunction }
         - LambdaInvokePolicy: { FunctionName: !Ref BriefingFunction }
 
@@ -403,7 +615,7 @@ Resources:
     Type: Custom::SeedData
     Properties:
       ServiceToken: !GetAtt SeedFunction.Arn
-      DataVersion: "1"
+      DataVersion: "2"
 
   # ------------------------------------------------------------------ observability
   OpsDashboard:
@@ -417,7 +629,7 @@ Resources:
              "properties":{"title":"Lambda invocations","region":"${AWS::Region}","stat":"Sum","period":300,
               "metrics":[["AWS/Lambda","Invocations","FunctionName","${PublicApiFunction}"],
                          ["...","${VolunteerApiFunction}"],["...","${TriageFunction}"],
-                         ["...","${BriefingFunction}"],["...","${ColdWaveFunction}"]]}},
+                         ["...","${BriefingFunction}"],["...","${ColdWaveFunction}"],["...","${SyncFunction}"]]}},
             {"type":"metric","x":12,"y":0,"width":12,"height":6,
              "properties":{"title":"Lambda errors","region":"${AWS::Region}","stat":"Sum","period":300,
               "metrics":[["AWS/Lambda","Errors","FunctionName","${PublicApiFunction}"],
@@ -432,6 +644,21 @@ Resources:
               "metrics":[["AWS/ApiGateway","Count","ApiId","${HttpApi}"],["AWS/ApiGateway","5xx","ApiId","${HttpApi}"]]}}
           ]
         }
+
+  SyncErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: DUSIB shelter data sync is failing (shelter numbers may be going stale)
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions: [{ Name: FunctionName, Value: !Ref SyncFunction }]
+      Statistic: Sum
+      Period: 21600
+      EvaluationPeriods: 1
+      Threshold: 2
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertsTopic]
 
   TriageErrorsAlarm:
     Type: AWS::CloudWatch::Alarm
@@ -465,5 +692,7 @@ Outputs:
     Value: !Ref ColdWaveFunction
   BriefingFunctionName:
     Value: !Ref BriefingFunction
+  SyncFunctionName:
+    Value: !Ref SyncFunction
   Region:
     Value: !Ref AWS::Region

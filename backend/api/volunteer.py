@@ -18,7 +18,8 @@ FEED_FIELDS = ["reportId", "status", "city", "lat", "lng", "note", "createdAt", 
                "urgencyReason", "summary", "photoObservations", "transcript", "transcriptLanguage",
                "temperatureC", "facesBlurred", "assignedShelterId", "assignedShelterName",
                "assignedShelterDistanceKm", "triageSource", "volunteerId", "volunteerEmail",
-               "acceptedAt", "pickedUpAt", "shelteredAt"]
+               "acceptedAt", "pickedUpAt", "shelteredAt", "kind", "need", "people", "phone", "shelterResponse",
+               "shelterRespondedAt"]
 
 
 def handler(event, _context):
@@ -66,6 +67,7 @@ def list_reports(city: str) -> dict:
     feed = []
     for it in items:
         row = {k: it[k] for k in FEED_FIELDS if k in it}
+        row.pop("volunteerEmail", None)
         # Volunteers only ever see the face-blurred copy, never the raw upload.
         if it.get("blurredPhotoKey"):
             row["photoUrl"] = _photo_url(it["blurredPhotoKey"])
@@ -138,6 +140,24 @@ def check_in(report_id: str, body: dict, user: dict, ts: str) -> dict:
     if not shelter or shelter.get("checkinCode", "").upper() != code:
         return error(403, "That QR code / shelter code is not valid")
 
+    if shelter.get("occupied") is not None:
+        # A bed is taken: the known count goes up by one (never past capacity).
+        shelter_update = {"Update": {
+            "TableName": os.environ["SHELTERS_TABLE"],
+            "Key": {"shelterId": {"S": shelter_id}},
+            "UpdateExpression": "SET #occ = #occ + :one, lastCheckinAt = :t",
+            "ConditionExpression": "#occ < #cap",
+            "ExpressionAttributeNames": {"#occ": "occupied", "#cap": "capacity"},
+            "ExpressionAttributeValues": {":one": {"N": "1"}, ":t": {"S": ts}},
+        }}
+    else:
+        # Occupancy was never reported: record the arrival, but don't make up a bed count.
+        shelter_update = {"Update": {
+            "TableName": os.environ["SHELTERS_TABLE"],
+            "Key": {"shelterId": {"S": shelter_id}},
+            "UpdateExpression": "SET lastCheckinAt = :t",
+            "ExpressionAttributeValues": {":t": {"S": ts}},
+        }}
     try:
         client("dynamodb").transact_write_items(TransactItems=[
             {"Update": {
@@ -153,14 +173,7 @@ def check_in(report_id: str, body: dict, user: dict, ts: str) -> dict:
                     ":picked": {"S": "picked_up"}, ":v": {"S": user["id"]},
                 },
             }},
-            {"Update": {
-                "TableName": os.environ["SHELTERS_TABLE"],
-                "Key": {"shelterId": {"S": shelter_id}},
-                "UpdateExpression": "SET #occ = #occ + :one",
-                "ConditionExpression": "#occ < #cap",
-                "ExpressionAttributeNames": {"#occ": "occupied", "#cap": "capacity"},
-                "ExpressionAttributeValues": {":one": {"N": "1"}},
-            }},
+            shelter_update,
         ])
     except ClientError as exc:
         if exc.response["Error"]["Code"] == "TransactionCanceledException":
