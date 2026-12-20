@@ -18,14 +18,17 @@ const Account = lazy(() => import('./pages/Account.jsx'))
 
 export const GITHUB = 'https://github.com/navaneet-mathad/winter'
 
-function Brand() {
+export function Brand({ sub = true }) {
   const { t } = useLang()
   return (
-    <Link to="/" className="brand" aria-label="Raat Basera Connect, home">
+    <Link to="/" className="brand" aria-label="SHELTR, home">
       <span className="brand-mark" aria-hidden>
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 11 12 4l9 7" /><path d="M5 10v10h14V10" /><path d="M14.5 13.5a2.5 2.5 0 1 1-3.4-2.3 2 2 0 0 0 3.4 2.3z" /></svg>
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="square"><path d="M3 11 12 4l9 7" /><path d="M6 10v10h12V10" /><path d="M10 20v-5h4v5" /></svg>
       </span>
-      <span>Raat Basera Connect<small>{t('brandSub')}</small></span>
+      <span>
+        <span className="brand-word">SHELT<b>R</b></span>
+        {sub && <span className="brand-sub">{t('brandSub')}</span>}
+      </span>
     </Link>
   )
 }
@@ -63,7 +66,7 @@ function TabBar() {
     <nav className="tabbar" aria-label="Main (mobile)">
       <NavLink end to="/"><IconHome />{t('navHome')}</NavLink>
       <NavLink to="/shelters"><IconBed />{t('navFind')}</NavLink>
-      <NavLink to="/report"><IconHelp />{t('navGetHelp')}</NavLink>
+      <NavLink to="/report" className="tab-help"><IconHelp />{t('navGetHelp')}</NavLink>
       <NavLink to="/account"><IconUser />{status === 'signedIn' ? t('navDashboard') : t('navSignIn')}</NavLink>
     </nav>
   )
@@ -76,8 +79,9 @@ function Footer() {
       <div className="container">
         <div className="footer-grid">
           <div>
-            <Brand />
-            <p className="small" style={{ marginTop: 12, maxWidth: '40ch' }}>{t('footAbout')}</p>
+            <Brand sub={false} />
+            <p className="small" style={{ marginTop: 14, maxWidth: '42ch' }}>{t('footAbout')}</p>
+            <p className="small muted" style={{ maxWidth: '42ch' }}>{t('srcIndepV')}</p>
           </div>
           <div>
             <h4>{t('footPlatform')}</h4>
@@ -108,7 +112,7 @@ function Footer() {
           </div>
         </div>
         <div className="footer-bottom">
-          <span>© 2026 Raat Basera Connect · WeMakeDevs × AWS Winter Hacks</span>
+          <span>© 2026 SHELTR · Open source · Built for WeMakeDevs × AWS Winter Hacks</span>
           <span>{t('footDisclaimer')}</span>
         </div>
       </div>

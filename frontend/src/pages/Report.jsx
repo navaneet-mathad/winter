@@ -8,7 +8,7 @@ import { pinIcon, TILE_ATTR, TILE_URL } from '../components/mapkit.js'
 import { useLang } from '../i18n.jsx'
 import { useAuth } from '../auth.jsx'
 import { Alert, useToast } from '../components/ui.jsx'
-import { IconMic, IconPhone } from '../components/icons.jsx'
+import { IconMic, IconPhone, IconShield } from '../components/icons.jsx'
 
 const NEEDS = ['general', 'women', 'families', 'children', 'disabled']
 
@@ -182,12 +182,20 @@ export default function Report() {
 
   const self = kind === 'self'
   return (
-    <div className="container page page-narrow">
-      <h1 style={{ fontSize: 'clamp(1.8rem, 3.4vw, 2.4rem)' }}>{self ? t('reportSelfTitle') : t('reportTitle')}</h1>
-      <Alert kind="danger" icon={IconPhone}><p>{t('emergency')}</p></Alert>
-
-      <section className="card" style={{ marginTop: 16 }} aria-labelledby="who-h">
-        <h2 id="who-h" style={{ fontSize: '1.15rem' }}>{t('whoNeeds')}</h2>
+    <>
+    <div className="help-hero">
+      <div className="container page-narrow" style={{ margin: '0 auto' }}>
+        <div className="eyebrow">{t('helpPageEyebrow')}</div>
+        <h1 className="page-title" style={{ marginBottom: 8 }}>{self ? t('reportSelfTitle') : t('reportTitle')}</h1>
+        <div className="call-first" role="note">
+          <b>{t('callFirst')}</b>
+          <a href="tel:112" className="btn"><IconPhone />{t('call112')}</a>
+        </div>
+      </div>
+    </div>
+    <div className="container page-narrow" style={{ margin: '0 auto', paddingBottom: 72 }}>
+      <section className="flow-step" aria-labelledby="who-h">
+        <h2 id="who-h">{t('whoNeeds')}</h2>
         <div className="choice-grid" role="group" aria-labelledby="who-h">
           <button type="button" className="choice" aria-pressed={!self} onClick={() => setKind('other')}>
             <span><b>{t('kindOther')}</b><span className="muted">{t('kindOtherHint')}</span></span>
@@ -199,8 +207,8 @@ export default function Report() {
         {status === 'signedIn' && <p className="small muted" style={{ margin: '12px 0 0' }}>{t('signedInNote')}</p>}
       </section>
 
-      <section className="card" aria-labelledby="where-h">
-        <h2 id="where-h" style={{ fontSize: '1.15rem' }}><span className="step-num">1</span>{self ? t('whereYou') : t('step1')}</h2>
+      <section className="flow-step" aria-labelledby="where-h">
+        <h2 id="where-h"><span className="step-num">1</span>{self ? t('whereYou') : t('step1')}</h2>
         <p className={`small ${gps === 'fail' ? 'warn-text' : 'muted'}`} role="status">
           {gps === 'locating' ? t('locating') : gps === 'ok' ? t('locationOk') : t('locationFail')}
         </p>
@@ -218,8 +226,8 @@ export default function Report() {
       </section>
 
       {self ? (
-        <section className="card" aria-labelledby="need-h">
-          <h2 id="need-h" style={{ fontSize: '1.15rem' }}><span className="step-num">2</span>{t('needType')}</h2>
+        <section className="flow-step" aria-labelledby="need-h">
+          <h2 id="need-h"><span className="step-num">2</span>{t('needType')}</h2>
           <div className="filter-chips" role="group" aria-labelledby="need-h" style={{ marginBottom: 16 }}>
             {NEEDS.map((n) => <button key={n} type="button" className="fchip" aria-pressed={need === n} onClick={() => setNeed(n)}>{t(`cat_${n}`)}</button>)}
           </div>
@@ -243,9 +251,9 @@ export default function Report() {
         </section>
       ) : (
         <>
-          <section className="card" aria-labelledby="photo-h">
-            <h2 id="photo-h" style={{ fontSize: '1.15rem' }}><span className="step-num">2</span>{t('step2')}</h2>
-            <p className="small muted">{t('privacy')}</p>
+          <section className="flow-step" aria-labelledby="photo-h">
+            <h2 id="photo-h"><span className="step-num">2</span>{t('step2')}</h2>
+            <p className="privacy-note" style={{ marginTop: 0 }}><IconShield />{t('privacy')} {t('dignityNote')}</p>
             {photoUrl && <img src={photoUrl} alt="" className="photo-preview" />}
             <label className="btn btn-secondary">
               📷 {photo ? t('retake') : t('takePhoto')}
@@ -253,8 +261,8 @@ export default function Report() {
             </label>
           </section>
 
-          <section className="card" aria-labelledby="tell-h">
-            <h2 id="tell-h" style={{ fontSize: '1.15rem' }}><span className="step-num">3</span>{t('step3')}</h2>
+          <section className="flow-step" aria-labelledby="tell-h">
+            <h2 id="tell-h"><span className="step-num">3</span>{t('step3')}</h2>
             <p className="muted small">{t('voiceHint')}</p>
             {audioUrl ? (
               <div className="voice-row">
@@ -279,10 +287,15 @@ export default function Report() {
         </>
       )}
 
+      <div style={{ marginTop: 22 }}>
+        <h3 style={{ fontSize: '1.05rem' }}>{t('whatNext')}</h3>
+        <p className="text-2 small">{t('whatNextBody')}</p>
+      </div>
       {error && <div style={{ marginTop: 16 }}><Alert kind="danger"><p>{error}</p></Alert></div>}
-      <button className="btn btn-primary btn-xl" style={{ marginTop: 18 }} onClick={submit} disabled={busy || recording}>
+      <button className="btn btn-primary btn-xl" style={{ marginTop: 14 }} onClick={submit} disabled={busy || recording}>
         {busy ? t('sending') : t('submit')}
       </button>
     </div>
+    </>
   )
 }

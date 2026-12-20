@@ -17,7 +17,8 @@ export default function Track() {
 
   return (
     <div className="container page page-narrow">
-      <h1 style={{ fontSize: 'clamp(1.8rem, 3.4vw, 2.4rem)' }}>{done ? t('s_at_shelter') : t('trackTitle')}</h1>
+      <div className="eyebrow">{t('helpPageEyebrow')}</div>
+      <h1 className="page-title">{done ? t('s_at_shelter') : t('trackTitle')}</h1>
       <p className="text-2">{t('trackKeep')}</p>
       {error && <ErrorState message={error} onRetry={reload} />}
       {loading && !data && <Skeleton lines={5} />}

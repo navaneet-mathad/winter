@@ -28,3 +28,4 @@ export const IconList = I(<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18
 export const IconExternal = I(<><path d="M14 4h6v6" /><path d="M20 4 10 14" /><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5" /></>)
 export const IconDownload = I(<><path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M5 21h14" /></>)
 export const IconChart = I(<><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></>)
+export const IconArrow = I(<><path d="M5 12h14" /><path d="m13 6 6 6-6 6" /></>)

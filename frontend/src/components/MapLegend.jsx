@@ -1,13 +1,14 @@
 import { useLang } from '../i18n.jsx'
 
+/** Marker states: colour + shape + the free-bed number on the marker itself. */
 export function MapLegend() {
   const { t } = useLang()
   return (
     <div className="legend" aria-label="Map legend">
-      <span><i style={{ background: '#15803d', borderRadius: '50%' }} />{t('legendFree')}</span>
-      <span><i style={{ background: '#c2700a', borderRadius: '50%' }} />{t('legendFew')}</span>
-      <span><i style={{ background: '#b91c1c', borderRadius: '50%' }} />{t('legendFull')}</span>
-      <span><i style={{ background: '#64748b', borderRadius: '50%' }} />{t('legendUnknown')}</span>
+      <span><i style={{ background: 'var(--m-ok)' }} />{t('legendFree')}</span>
+      <span><i style={{ background: 'var(--m-few)' }} />{t('legendFew')}</span>
+      <span><i style={{ background: 'var(--m-full)' }} />{t('legendFull')}</span>
+      <span><i className="unk" />{t('legendUnknown')}</span>
     </div>
   )
 }

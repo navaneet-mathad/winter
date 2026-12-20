@@ -76,6 +76,8 @@ function Overview({ d }) {
         <div className="stat"><div className="stat-num" style={{ color: d.overcrowded.length ? 'var(--danger)' : undefined }}>{d.overcrowded.length}</div><div className="stat-label">Overcrowded shelters</div><div className="stat-note">{stale} with stale counts</div></div>
       </div>
 
+      <GeoInsight d={d} />
+
       <div className="grid grid-2" style={{ alignItems: 'start' }}>
         <section className="card">
           <h3>Requests for help, last 7 days</h3>
@@ -122,6 +124,47 @@ function Overview({ d }) {
         {d.cities.length < 3 && <p className="small muted" style={{ marginTop: 8 }}>Other cities have no registered shelters yet. Use “Register a shelter” to add verified ones.</p>}
       </section>
     </div>
+  )
+}
+
+const BUCKETS = [
+  ['Not reported', (r) => r == null],
+  ['Under 50%', (r) => r != null && r < 0.5],
+  ['50–75%', (r) => r != null && r >= 0.5 && r < 0.75],
+  ['75–95%', (r) => r != null && r >= 0.75 && r < 0.95],
+  ['95% or more', (r) => r != null && r >= 0.95],
+]
+
+/** Where the beds are, and how full shelters are, from each shelter's latest count. */
+function GeoInsight({ d }) {
+  const { city } = useCity()
+  const cityId = d.cities.find((c) => c.city === city.id) ? city.id : d.cities[0]?.city
+  const rows = d.shelters.filter((s) => s.city === cityId)
+  const counts = BUCKETS.map(([label, test]) => [label, rows.filter((s) => test(s.occupancyRate)).length])
+  const max = Math.max(1, ...counts.map((c) => c[1]))
+  const center = CITY_BY_ID[cityId] || { lat: 28.6, lng: 77.2 }
+  if (!rows.length) return null
+  return (
+    <section aria-labelledby="geo-h">
+      <div className="section-head"><h3 id="geo-h">Occupancy across {CITY_BY_ID[cityId]?.name}</h3><span className="small muted">{rows.length} shelters · latest counts</span></div>
+      <div className="grid" style={{ gridTemplateColumns: 'minmax(0, 3fr) minmax(0, 2fr)', gap: 28 }}>
+        <Suspense fallback={<div className="map-box skeleton" />}>
+          <ShelterMap shelters={rows} fallbackCenter={[center.lat, center.lng]} className="map-box" />
+        </Suspense>
+        <div>
+          <h4>How full are shelters?</h4>
+          {counts.map(([label, n], i) => (
+            <div key={label} className="hbar">
+              <span>{label}</span>
+              <span className="track" aria-hidden><span style={{ width: `${(n / max) * 100}%`, background: i === 0 ? 'var(--m-unk)' : i === 4 ? 'var(--danger)' : i === 3 ? 'var(--accent)' : 'var(--primary)' }} /></span>
+              <span className="v">{n}</span>
+            </div>
+          ))}
+          <p className="small muted" style={{ marginTop: 12 }}>Shelters at 95% or more are flagged as overcrowded. Counts are each shelter’s most recent report (DUSIB nightly report or shelter staff update), so they may be from different nights.</p>
+        </div>
+      </div>
+      <style>{'@media (max-width: 900px) { [aria-labelledby="geo-h"] > .grid { grid-template-columns: 1fr !important; } }'}</style>
+    </section>
   )
 }
 

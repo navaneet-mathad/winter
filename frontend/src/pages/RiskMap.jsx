@@ -75,7 +75,7 @@ export default function RiskMap() {
   const b = briefing.data?.city === city.id ? briefing.data : null
   return (
     <div className="container page">
-      <h1 style={{ fontSize: 'clamp(1.8rem, 3.4vw, 2.4rem)' }}>{t('riskTitle')} · {city.name}</h1>
+      <h1 className="page-title">{t('riskTitle')} · {city.name}</h1>
       <p className="text-2">
         {t('riskIntro')}
         {b?.cityMinTempC != null && <> <b>{t('coldestTonight', { t: Number(b.cityMinTempC).toFixed(1) })}</b></>}

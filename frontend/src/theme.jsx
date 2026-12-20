@@ -6,14 +6,14 @@ function initial() {
     const saved = localStorage.getItem('rbc-theme')
     if (saved === 'light' || saved === 'dark') return saved
   } catch { /* storage unavailable */ }
-  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+  return 'light' // civic default: light, readable outdoors; dark is one tap away
 }
 
 export function ThemeProvider({ children }) {
   const [theme, setTheme] = useState(initial)
   useEffect(() => {
     document.documentElement.dataset.theme = theme
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#0b1120' : '#f6f7f9')
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#0f1612' : '#fcfcfa')
   }, [theme])
   const toggle = () => setTheme((x) => {
     const next = x === 'dark' ? 'light' : 'dark'

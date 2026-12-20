@@ -1,4 +1,4 @@
-# Raat Basera Connect 🏠❄️
+# SHELTR 🏠❄️ — night shelters, verified (formerly Raat Basera Connect)
 
 **No one should freeze tonight.**
 
