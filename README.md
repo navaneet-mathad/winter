@@ -23,6 +23,36 @@ someone at risk but don't know whom to tell, and volunteers don't know where to 
 6. **Works across India:** pick your city in the navbar (or let GPS pick it). Shelters, risk zones,
    briefings, stats and the volunteer feed are all per city.
 
+## What's new in v2 (platform release)
+
+* **Real shelter data, never invented.** Delhi's 380+ government night shelters are synced every 3 hours from the
+  official [DUSIB occupancy report](https://delhishelterboard.in/occupancy-report/): capacity, last night's
+  occupancy, who the shelter is for (general, women, families, children, recovery…), map location, operator contacts.
+  Every bed count is shown **with the night it is for and its source**. Shelters without a published count say
+  “beds not reported yet”. Cities without a verified source show an honest empty state.
+* **Smart shelter discovery:** search by area or PIN code (OpenStreetMap geocoding, cached), “near me”, filters by
+  category, sort by distance or free beds, colour-coded map markers, a detail page per shelter with a 30-day
+  occupancy chart, directions and click-to-call.
+* **Four roles with server-side access control:** citizen (anyone who signs in: track requests, profile),
+  volunteer (live rescue feed), shelter admin (update tonight's count, facilities, hours; confirm or decline
+  incoming requests, which then move to the next nearest shelter; door QR code; 90-day history) and government admin
+  (city-wide occupancy, overcrowded and stale shelters, request tracking, CSV reports, approve role requests,
+  register verified shelters in any city). Roles are granted only by a government admin; the first admin comes from
+  the `AdminEmails` stack parameter (verified email only).
+* **Ask for yourself:** besides reporting someone else, a person can ask for a bed for themselves or their family
+  (shelter type, number of people, optional phone for a call-back).
+* **New design system:** light and dark themes, large readable type, AA contrast, skeleton loading, empty and error
+  states, toasts, confirmation dialogs, keyboard navigation and screen-reader labels; English, Hindi and Kannada
+  for the whole public site (other languages fall back to English for new text). Every page is code-split; maps,
+  sign-in and the QR scanner load on demand.
+* **Security fixes from the v1 audit:** signing up no longer gives volunteer access to vulnerable people's locations
+  (roles are approved by an admin); shelter check-in codes are visible only to that shelter's admin; the AI briefing
+  can only be triggered by volunteers or admins; per-route rate limits on reporting, uploads and geocoding; Cognito
+  hides whether an email exists; shorter token lifetime; upload CORS limited to the site's own origin; a stack update
+  no longer resets shelter bed counts.
+
+The version submitted earlier is kept as the git tag `v1-submitted`.
+
 > Theme fit (Winter Hacks): *helping people get through winter.* Built for India's cold waves.
 
 ---
@@ -42,10 +72,11 @@ someone at risk but don't know whom to tell, and volunteers don't know where to 
 | ❄️ | Cold-wave mode (city temp ≤ threshold): banner + alert to all volunteers | EventBridge Scheduler |
 | 📊 | Live impact counter per city: reported, sheltered, volunteers on the way, free beds | DynamoDB GSI |
 | 🇮🇳 | 79 cities, searchable city picker, reports auto-assigned to the nearest city | `backend/shared/cities.json` |
-| 🪟 | Glassmorphism UI: frosted navbar, footer and phone tab bar over a moving aurora with snowfall | React + CSS `backdrop-filter` |
 | 🗣️ | **13 languages** (English, Hindi, Bengali, Marathi, Telugu, Tamil, Gujarati, Urdu with right-to-left, Kannada, Odia, Malayalam, Punjabi, Assamese); voice notes transcribed in 11 | `frontend/src/locales.js`, Transcribe |
 | 🔤 | Type: **Anek** (Ek Type, one design across 10 Indian scripts) for headings, **Atkinson Hyperlegible** (Braille Institute, for low vision) and **Noto Sans** for body. Self-hosted: no third-party requests, only the chosen script downloads | `@fontsource/*` |
-| 🎨 | Palette: Midnight Neon night (#0F172A, cyan #22D3EE for cold, violet #7C3AED for AI only) with amber #F59E0B for every action | `styles.css` |
+| 🎨 | Light and dark themes, indigo for actions, amber for warmth and free beds, AA contrast | `styles.css` |
+| 🏛️ | Real shelter data: DUSIB report synced every 3 hours, history of every night | **EventBridge Scheduler**, Lambda, DynamoDB |
+| 👥 | Role-based dashboards for citizens, volunteers, shelter admins and government admins | **Cognito** + Members table |
 | 🔭 | Ops dashboard + alarm when the triage agent fails | **CloudWatch**, X-Ray tracing |
 | 🧱 | Whole backend is infrastructure-as-code, one command to deploy | **AWS SAM** |
 | 🌐 | Mobile-first web app, Hindi/English UI | **AWS Amplify Hosting** |
@@ -139,7 +170,16 @@ runs the first cold-wave check and briefings. **Confirm the SNS email** you rece
 ```bash
 cd frontend && npm install && npm run dev
 ```
-No AWS yet? Run the **demo mode** with sample data in your browser: `VITE_DEMO=1 npm run dev`
+No AWS yet? Run everything locally against mocked AWS (synthetic test shelters, real Lambda code):
+
+```bash
+pip install moto boto3 beautifulsoup4 pillow
+python3 tests/devserver.py &                       # API on http://localhost:8787
+cd frontend && VITE_API_URL=http://localhost:8787 npm run dev
+# test sign-in (development builds only): in the browser console
+#   localStorage.setItem('rbc-dev-token', 'dev:gov-1:admin@test.in')   // government admin
+python3 tests/ui_check.py                          # clicks through every flow, all roles, 3 screen sizes
+```
 (Windows: double-click `start-demo.bat`).
 
 ### 4. Host the frontend on AWS Amplify
