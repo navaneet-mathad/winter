@@ -461,3 +461,25 @@ def test_unpinned_shelters_never_break_triage_or_briefing(aws, monkeypatch):
     import rbc_common
     near = rbc_common.nearest_shelters(28.65, 77.24, rbc_common.scan_all(aws.Table("shelters")), limit=5)
     assert "s3" not in {n["shelterId"] for n in near} and "s2" not in {n["shelterId"] for n in near}
+
+
+def test_volunteer_history_and_gov_trends(aws):
+    public = load("backend/api/public.py", "public_t")
+    app = load("backend/api/app.py", "app_t")
+    grant(aws, "vol-1", ["volunteer"])
+    code, rep = call(public, "POST /reports", {"lat": 28.6, "lng": 77.2, "note": "cold"}, sub=None)
+    rid = rep["reportId"]
+    assert call(app, "PATCH /reports/{id}", {"action": "accept"}, {"id": rid})[0] == 200
+    code, h = call(app, "GET /me/volunteering")
+    assert code == 200 and h["summary"] == {"accepted": 1, "reachedShelter": 0}
+    assert "lat" not in h["rescues"][0] and "note" not in h["rescues"][0]
+    assert call(app, "GET /me/volunteering", sub="nobody")[0] == 403
+    aws.Table("history").put_item(Item={"shelterId": "s1", "date": "2026-12-19", "occupied": 9, "capacity": 10, "city": "delhi", "source": "dusib"})
+    aws.Table("history").put_item(Item={"shelterId": "s4", "date": "2026-12-19", "occupied": 20, "capacity": 50, "city": "delhi", "source": "dusib"})
+    assert call(app, "GET /gov/trends")[0] == 403
+    code, tr = call(app, "GET /gov/trends", qs={"days": "90", "city": "delhi"}, sub="boss", email="boss@gov.in")
+    assert code == 200
+    day = next(d for d in tr["occupancy"] if d["date"] == "2026-12-19")
+    assert day == {"date": "2026-12-19", "occupied": 29, "capacity": 60, "shelters": 2}
+    assert sum(d["requests"] for d in tr["requests"]) == 1
+    assert call(app, "GET /gov/trends", qs={"city": "atlantis"}, sub="boss", email="boss@gov.in")[0] == 400

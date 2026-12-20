@@ -2,13 +2,14 @@ import React from 'react'
 import { createRoot } from 'react-dom/client'
 // Self-hosted fonts (no third-party requests from reporters' phones). Latin loads now;
 // each Indian script loads only when that language is chosen (see i18n.jsx).
+import '@fontsource/inter/400.css'
+import '@fontsource/inter/500.css'
+import '@fontsource/inter/600.css'
+import '@fontsource/inter/700.css'
 import '@fontsource/source-serif-4/400.css'
 import '@fontsource/source-serif-4/600.css'
 import '@fontsource/source-serif-4/700.css'
-import '@fontsource/source-serif-4/400-italic.css'
 import '@fontsource/source-serif-4/600-italic.css'
-import '@fontsource/atkinson-hyperlegible/400.css'
-import '@fontsource/atkinson-hyperlegible/700.css'
 import './styles.css'
 import App from './App.jsx'
 
@@ -37,3 +38,8 @@ loadConfig().then((cfg) => {
     </React.StrictMode>,
   )
 })
+
+// Installable app + offline fallback (production only).
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}))
+}

@@ -481,6 +481,22 @@ Resources:
             Method: POST
             Auth:
               Authorizer: VolunteerJwt
+        MyVolunteering:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /me/volunteering
+            Method: GET
+            Auth:
+              Authorizer: VolunteerJwt
+        GovTrends:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /gov/trends
+            Method: GET
+            Auth:
+              Authorizer: VolunteerJwt
         GovCreateShelter:
           Type: HttpApi
           Properties:

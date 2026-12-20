@@ -4,7 +4,7 @@ import { api, timeAgo } from '../api.js'
 import { CITIES, CITY_BY_ID, useCity } from '../city.jsx'
 import { useLang } from '../i18n.jsx'
 import { usePoll } from '../components/common.jsx'
-import { Alert, EmptyState, ErrorState, Skeleton, useConfirm, useToast } from '../components/ui.jsx'
+import { Alert, EmptyState, ErrorState, RTable, Skeleton, useConfirm, useToast } from '../components/ui.jsx'
 import { IconDownload } from '../components/icons.jsx'
 
 const ShelterMap = lazy(() => import('../components/ShelterMap.jsx'))
@@ -28,6 +28,7 @@ function download(name, text) {
 
 export default function Gov() {
   const ov = usePoll(() => api.authGet('/gov/overview'), 120000, [])
+  const members = usePoll(() => api.authGet('/gov/members'), 300000, [])
   return (
     <div>
       <nav className="tabs" aria-label="Government">
@@ -38,12 +39,188 @@ export default function Gov() {
       </nav>
       {ov.error && <ErrorState message={ov.error} onRetry={ov.reload} />}
       <Routes>
-        <Route index element={ov.data ? <Overview d={ov.data} /> : !ov.error && <Skeleton lines={6} />} />
+        <Route index element={ov.data ? <FilteredOverview d={ov.data} members={members.data?.members} /> : !ov.error && <Skeleton lines={6} />} />
         <Route path="shelters" element={ov.data ? <ShelterTable d={ov.data} /> : !ov.error && <Skeleton lines={6} />} />
         <Route path="members" element={<Members />} />
         <Route path="register" element={<Register onDone={ov.reload} />} />
       </Routes>
     </div>
+  )
+}
+
+/** Apply state / city / area / category filters to the overview, then show it with trends and data quality. */
+function FilteredOverview({ d, members }) {
+  const [f, setF] = useState({ state: '', city: '', area: '', category: '', days: 30 })
+  const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value, ...(k === 'state' ? { city: '', area: '' } : k === 'city' ? { area: '' } : {}) }))
+  const cityIds = [...new Set(d.shelters.map((s) => s.city))]
+  const states = [...new Set(cityIds.map((c) => CITY_BY_ID[c]?.state).filter(Boolean))].sort()
+  const citiesInState = cityIds.filter((c) => !f.state || CITY_BY_ID[c]?.state === f.state)
+  const areas = [...new Set(d.shelters.filter((s) => !f.city || s.city === f.city).map((s) => s.area).filter(Boolean))].sort()
+  const rows = d.shelters.filter((s) =>
+    (!f.state || CITY_BY_ID[s.city]?.state === f.state) && (!f.city || s.city === f.city) &&
+    (!f.area || s.area === f.area) && (!f.category || (s.category || 'general') === f.category))
+  const active = f.state || f.city || f.area || f.category
+  const fd = active ? reaggregate(d, rows) : d
+  return (
+    <div className="stack">
+      <div className="filters-row" role="group" aria-label="Filters">
+        <label className="field" style={{ margin: 0 }}><span className="label">State</span>
+          <select value={f.state} onChange={set('state')}><option value="">All states</option>{states.map((x) => <option key={x}>{x}</option>)}</select></label>
+        <label className="field" style={{ margin: 0 }}><span className="label">City</span>
+          <select value={f.city} onChange={set('city')}><option value="">All cities</option>{citiesInState.map((c) => <option key={c} value={c}>{CITY_BY_ID[c]?.name || c}</option>)}</select></label>
+        <label className="field" style={{ margin: 0 }}><span className="label">Area / district</span>
+          <select value={f.area} onChange={set('area')} disabled={!areas.length}><option value="">{areas.length ? 'All areas' : 'Not in the data'}</option>{areas.map((x) => <option key={x}>{x}</option>)}</select></label>
+        <label className="field" style={{ margin: 0 }}><span className="label">Category</span>
+          <select value={f.category} onChange={set('category')}><option value="">All categories</option>{CATS.map((c) => <option key={c} value={c}>{c}</option>)}</select></label>
+      </div>
+      {active && <p className="small muted" style={{ margin: '-12px 0 0' }}>{rows.length} of {d.shelters.length} shelters match. <button className="linkish" onClick={() => setF({ state: '', city: '', area: '', category: '', days: f.days })}>Clear filters</button></p>}
+      <Overview d={fd} />
+      <Trends city={f.city} days={f.days} setDays={(days) => setF((x) => ({ ...x, days }))} />
+      <DataQuality rows={rows} members={members} />
+    </div>
+  )
+}
+
+function reaggregate(d, rows) {
+  const cities = {}
+  for (const r of rows) {
+    const c = (cities[r.city] ||= { city: r.city, name: CITY_BY_ID[r.city]?.name || r.city, shelters: 0, capacity: 0, reportedShelters: 0, occupied: 0, reportedCapacity: 0, overcrowded: 0, stale: 0 })
+    c.shelters += 1; c.capacity += r.capacity || 0
+    if (r.occupied != null) { c.reportedShelters += 1; c.occupied += r.occupied; c.reportedCapacity += r.capacity || 0 }
+    if (r.occupancyRate != null && r.occupancyRate >= d.thresholds.overcrowdedAt) c.overcrowded += 1
+    if (r.stale) c.stale += 1
+  }
+  const ids = new Set(rows.map((r) => r.shelterId))
+  return { ...d, shelters: rows, cities: Object.values(cities).sort((a, b) => b.shelters - a.shelters), overcrowded: d.overcrowded.filter((s) => ids.has(s.shelterId)) }
+}
+
+/** Daily totals from the nightly history, and help requests per day. */
+function Trends({ city, days, setDays }) {
+  const tr = usePoll(() => api.authGet(`/gov/trends?days=${days}${city ? `&city=${encodeURIComponent(city)}` : ''}`), 600000, [city, days])
+  const occ = tr.data?.occupancy || []
+  const reqs = tr.data?.requests || []
+  return (
+    <section aria-labelledby="trend-h">
+      <div className="row-between">
+        <h3 id="trend-h" style={{ margin: 0 }}>Trends</h3>
+        <label className="row small" style={{ gap: 8 }}>Date range
+          <select value={days} onChange={(e) => setDays(Number(e.target.value))} style={{ width: 'auto' }}>
+            <option value={7}>Last 7 days</option><option value={30}>Last 30 days</option><option value={90}>Last 90 days</option>
+          </select>
+        </label>
+      </div>
+      {tr.error && <ErrorState message={tr.error} onRetry={tr.reload} />}
+      {tr.loading && !tr.data && <Skeleton lines={4} />}
+      {tr.data && (
+        <div className="grid grid-2" style={{ alignItems: 'start', marginTop: 12 }}>
+          <div className="card">
+            <h4 style={{ marginTop: 0 }}>People sheltered per night</h4>
+            {occ.length < 2
+              ? <p className="small muted">Not enough nights recorded yet. The history grows by one night with every sync.</p>
+              : <LineChart points={occ.map((x) => ({ x: x.date, y: x.occupied, y2: x.capacity }))} label="People sheltered" label2="Capacity of reporting shelters" />}
+            <p className="small muted" style={{ marginBottom: 0 }}>From each shelter's nightly count (DUSIB and shelter admins). Only shelters that reported that night are included.</p>
+          </div>
+          <div className="card">
+            <h4 style={{ marginTop: 0 }}>Help requests per day</h4>
+            {!reqs.length
+              ? <p className="small muted">No requests in this period.</p>
+              : <BarChart points={reqs.map((x) => ({ x: x.date, y: x.requests, y2: x.reachedShelter }))} />}
+            <p className="small muted" style={{ marginBottom: 0 }}>Orange: all requests. Green: requests that reached a shelter.</p>
+          </div>
+        </div>
+      )}
+    </section>
+  )
+}
+
+const W = 520, H = 200, P = { l: 44, r: 10, t: 10, b: 26 }
+function axis(points, key2) {
+  const max = Math.max(1, ...points.map((p) => Math.max(p.y, key2 ? p.y2 || 0 : 0)))
+  const sx = (i) => P.l + (i * (W - P.l - P.r)) / Math.max(1, points.length - 1)
+  const sy = (v) => H - P.b - (v / max) * (H - P.t - P.b)
+  return { max, sx, sy }
+}
+function Grid({ max, sy, points, sx }) {
+  const ticks = [0, 0.5, 1].map((k) => Math.round(max * k))
+  const every = Math.ceil(points.length / 6)
+  return (
+    <>
+      <g className="grid">{ticks.map((v) => <line key={v} x1={P.l} x2={W - P.r} y1={sy(v)} y2={sy(v)} />)}</g>
+      {ticks.map((v) => <text key={`t${v}`} x={P.l - 6} y={sy(v) + 4} textAnchor="end">{nf(v)}</text>)}
+      {points.map((p, i) => i % every === 0 && <text key={p.x} x={sx(i)} y={H - 8} textAnchor="middle">{p.x.slice(5)}</text>)}
+    </>
+  )
+}
+function LineChart({ points, label, label2 }) {
+  const { max, sx, sy } = axis(points, true)
+  const path = (k) => points.map((p, i) => `${i ? 'L' : 'M'}${sx(i).toFixed(1)},${sy(p[k] || 0).toFixed(1)}`).join('')
+  const last = points[points.length - 1]
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="linechart" role="img" aria-label={`${label}: ${nf(last.y)} on ${last.x}`}>
+      <Grid max={max} sy={sy} sx={sx} points={points} />
+      <path className="line cap" d={path('y2')}><title>{label2}</title></path>
+      <path className="line" d={path('y')}><title>{label}</title></path>
+      {points.map((p, i) => <circle key={p.x} cx={sx(i)} cy={sy(p.y)} r="2.5" fill="var(--primary)"><title>{`${p.x}: ${nf(p.y)} of ${nf(p.y2)}`}</title></circle>)}
+    </svg>
+  )
+}
+function BarChart({ points }) {
+  const max = Math.max(1, ...points.map((p) => p.y))
+  const bw = (W - P.l - P.r) / points.length
+  const sy = (v) => H - P.b - (v / max) * (H - P.t - P.b)
+  const sx = (i) => P.l + bw * i + bw / 2
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="linechart" role="img" aria-label={`Requests per day, ${points.reduce((a, p) => a + p.y, 0)} in total`}>
+      <Grid max={max} sy={sy} sx={sx} points={points} />
+      {points.map((p, i) => (
+        <g key={p.x}>
+          <rect className="bar" x={P.l + bw * i + bw * 0.15} width={bw * 0.7} y={sy(p.y)} height={H - P.b - sy(p.y)}><title>{`${p.x}: ${p.y} requests`}</title></rect>
+          <rect className="bar ok" x={P.l + bw * i + bw * 0.15} width={bw * 0.7} y={sy(p.y2)} height={H - P.b - sy(p.y2)}><title>{`${p.x}: ${p.y2} reached a shelter`}</title></rect>
+        </g>
+      ))}
+    </svg>
+  )
+}
+
+/** How complete and current the data is, plus what is waiting for a government admin. */
+function DataQuality({ rows, members }) {
+  const n = rows.length || 1
+  const pinned = rows.filter((r) => r.hasLocation).length
+  const reporting = rows.filter((r) => r.occupied != null).length
+  const stale = rows.filter((r) => r.stale).length
+  const inactive = rows.filter((r) => r.status && r.status !== 'active').length
+  const pendingRoles = (members || []).filter((m) => m.roleRequest?.status === 'pending').length
+  const items = [
+    ['Have a map location', pinned, 'Shelters without one cannot be shown on maps or matched to nearby requests.'],
+    ['Have a recent bed count', reporting - stale, `Counted in the last 48 h. ${stale} have older counts and are shown as stale.`],
+    ['Never reported a count', rows.length - reporting, 'Shown publicly as "beds not reported".'],
+  ]
+  return (
+    <section aria-labelledby="dq-h">
+      <h3 id="dq-h">Data quality and verification</h3>
+      <div className="grid grid-2" style={{ alignItems: 'start' }}>
+        <div className="card">
+          {items.map(([label, v, note]) => (
+            <div key={label} style={{ marginBottom: 14 }}>
+              <div className="row-between small"><span>{label}</span><b className="num">{nf(v)} · {pct(v / n)}</b></div>
+              <div className="meter"><span style={{ width: `${(v / n) * 100}%` }} /></div>
+              <div className="small muted">{note}</div>
+            </div>
+          ))}
+        </div>
+        <div className="card">
+          <h4 style={{ marginTop: 0 }}>Waiting for review</h4>
+          <div className="row-between" style={{ padding: '8px 0', borderBottom: '1px solid var(--border)' }}>
+            <span>Role requests (volunteer, shelter admin)</span><b className="num">{members ? pendingRoles : '–'}</b>
+          </div>
+          <div className="row-between" style={{ padding: '8px 0', borderBottom: '1px solid var(--border)' }}>
+            <span>Shelters marked inactive or closed</span><b className="num">{inactive}</b>
+          </div>
+          <p className="small muted">Shelters from the DUSIB feed are verified at source. Shelters in other cities are added only by a government admin, after checking them.</p>
+          <Link to="/account/gov/members" className="btn btn-secondary btn-sm">Review people &amp; roles</Link>
+        </div>
+      </div>
+    </section>
   )
 }
 
@@ -106,7 +283,7 @@ function Overview({ d }) {
 
       <section aria-labelledby="cities-h">
         <h3 id="cities-h">By city</h3>
-        <div className="table-wrap">
+        <RTable>
           <table>
             <thead><tr><th>City</th><th className="num">Shelters</th><th className="num">Capacity</th><th className="num">Reporting</th><th className="num">People</th><th className="num">Occupancy</th><th className="num">Overcrowded</th><th className="num">Stale</th><th className="num">Requests 7d</th></tr></thead>
             <tbody>
@@ -120,7 +297,7 @@ function Overview({ d }) {
               ))}
             </tbody>
           </table>
-        </div>
+        </RTable>
         {d.cities.length < 3 && <p className="small muted" style={{ marginTop: 8 }}>Other cities have no registered shelters yet. Use “Register a shelter” to add verified ones.</p>}
       </section>
     </div>
@@ -219,7 +396,7 @@ function ShelterTable({ d }) {
         </Suspense>
       )}
       {!rows.length ? <EmptyState title="No shelters match" /> : (
-        <div className="table-wrap" style={{ maxHeight: 560 }}>
+        <RTable style={{ maxHeight: 560 }}>
           <table>
             <thead><tr>{th('name', 'Shelter')}{th('category', 'Type')}{th('capacity', 'Capacity', true)}{th('occupied', 'Count', true)}{th('occupancyRate', 'Occupancy', true)}{th('occupancyAsOf', 'As of')}</tr></thead>
             <tbody>
@@ -235,7 +412,7 @@ function ShelterTable({ d }) {
               ))}
             </tbody>
           </table>
-        </div>
+        </RTable>
       )}
       {rows.length > 500 && <p className="small muted">Showing the first 500. Export CSV for all {rows.length}.</p>}
     </div>
@@ -296,7 +473,7 @@ function Members() {
           <section>
             <div className="row-between"><h3 style={{ margin: 0 }}>Everyone ({data.members.length})</h3>
               <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search email or name" aria-label="Search people" style={{ maxWidth: 280 }} /></div>
-            <div className="table-wrap" style={{ marginTop: 10 }}>
+            <RTable style={{ marginTop: 10 }}>
               <table>
                 <thead><tr><th>Person</th><th>Roles</th><th>Joined</th><th></th></tr></thead>
                 <tbody>
@@ -311,7 +488,7 @@ function Members() {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </RTable>
           </section>
         </>
       )}

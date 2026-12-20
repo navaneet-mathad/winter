@@ -176,3 +176,21 @@ export function fmtDate(iso, opts = { day: 'numeric', month: 'short' }) {
   const d = iso.length === 10 ? new Date(`${iso}T12:00:00`) : new Date(iso)
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString(document.documentElement.lang || 'en', opts)
 }
+
+/** A table that becomes a stack of labelled cards on phones: each cell gets its column header as a label. */
+export function RTable({ children, style }) {
+  const ref = useRef(null)
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const label = () => {
+      const heads = [...el.querySelectorAll('thead th')].map((th) => th.textContent.trim())
+      el.querySelectorAll('tbody tr').forEach((tr) => [...tr.children].forEach((td, i) => { if (heads[i]) td.setAttribute('data-label', heads[i]) }))
+    }
+    label()
+    const mo = new MutationObserver(label)
+    mo.observe(el, { childList: true, subtree: true })
+    return () => mo.disconnect()
+  }, [])
+  return <div ref={ref} className="table-wrap rtable" style={style}>{children}</div>
+}

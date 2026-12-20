@@ -111,7 +111,8 @@ ROUTES = [  # (method, regex, routeKey, public?)
     ("POST", r"^/briefing$", "POST /briefing", False),
     ("GET", r"^/manage/shelters$", "GET /manage/shelters", False), ("PATCH", r"^/manage/shelters/(?P<id>[^/]+)$", "PATCH /manage/shelters/{id}", False),
     ("GET", r"^/manage/requests$", "GET /manage/requests", False), ("POST", r"^/manage/requests/(?P<id>[^/]+)$", "POST /manage/requests/{id}", False),
-    ("GET", r"^/gov/overview$", "GET /gov/overview", False), ("GET", r"^/gov/members$", "GET /gov/members", False),
+    ("GET", r"^/gov/overview$", "GET /gov/overview", False), ("GET", r"^/gov/trends$", "GET /gov/trends", False),
+    ("GET", r"^/me/volunteering$", "GET /me/volunteering", False), ("GET", r"^/gov/members$", "GET /gov/members", False),
     ("POST", r"^/gov/members/(?P<id>[^/]+)$", "POST /gov/members/{id}", False), ("POST", r"^/gov/shelters$", "POST /gov/shelters", False),
 ]
 

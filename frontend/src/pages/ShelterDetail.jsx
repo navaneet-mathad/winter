@@ -4,6 +4,7 @@ import { api, hoursSince } from '../api.js'
 import { CITY_BY_ID } from '../city.jsx'
 import { useLang } from '../i18n.jsx'
 import { BedMeter, bedState, CountNote, directionsUrl, sourceLabel, usePoll } from '../components/common.jsx'
+import { VerifiedTag } from '../components/VerifiedTag.jsx'
 import { Alert, EmptyState, ErrorState, fmtDate, OccupancyBars, Skeleton } from '../components/ui.jsx'
 import { IconExternal, IconHelp, IconPhone, IconRoute } from '../components/icons.jsx'
 
@@ -31,7 +32,7 @@ export default function ShelterDetail() {
   const st = bedState(s)
 
   return (
-    <>
+    <div className="has-sticky">
       <div className="detail-hero">
         <div className="container">
           <nav aria-label="Breadcrumb" className="small" style={{ marginBottom: 14 }}>
@@ -44,13 +45,14 @@ export default function ShelterDetail() {
                 {s.shelterType && <span className="badge badge-outline">{s.shelterType}</span>}
                 {s.acceptingNow === true && <span className="badge badge-ok"><span className="dot" />{t('acceptingNow')}</span>}
                 {s.acceptingNow === false && <span className="badge badge-danger">{t('notAccepting')}</span>}
+                <VerifiedTag s={s} />
               </div>
               <h1 className="page-title" style={{ marginBottom: 6 }}>{s.name}</h1>
               <p className="text-2" style={{ margin: 0 }}>{[s.area, city?.name].filter(Boolean).join(', ')}</p>
             </div>
             <div className="row">
-              <a className="btn btn-primary" href={directionsUrl(s, city?.name)} target="_blank" rel="noreferrer"><IconRoute />{t('directions')}</a>
-              {phones[0] && <a className="btn btn-secondary" href={`tel:${phones[0].n}`}><IconPhone />{t('callShelter')}</a>}
+              <a className="btn btn-primary" href={directionsUrl(s, city?.name)} target="_blank" rel="noreferrer"><IconRoute />{t('getDirections')}</a>
+              {phones[0] && <a className="btn btn-secondary" href={`tel:${phones[0].n}`}><IconPhone />{t('contactShelter')}</a>}
             </div>
           </div>
         </div>
@@ -83,6 +85,12 @@ export default function ShelterDetail() {
                 <OccupancyBars history={data.history} capacity={s.capacity}
                   labels={{ aria: t('occupancy30'), dusib: t('legendDusib'), staff: t('legendStaff'), over: t('legendOver') }} />
               ) : <p className="muted">{t('noHistory')}</p>}
+            </section>
+
+            <section className="block" aria-labelledby="elig-h">
+              <h2 id="elig-h">{t('eligibility')}</h2>
+              <p className="text-2" style={{ margin: 0 }}>{t(`elig_${s.category || 'general'}`)}</p>
+              <p className="small muted" style={{ marginTop: 8 }}>{t('eligNote')}</p>
             </section>
 
             <section className="block" aria-labelledby="fac-h">
@@ -127,10 +135,17 @@ export default function ShelterDetail() {
                 <p className="small muted" style={{ marginTop: 10 }}>{t('srcIndepV')}</p>
               </section>
             )}
-            <Link to="/report?kind=self" className="btn btn-accent btn-block btn-lg"><IconHelp />{t('needBed')}</Link>
+            <Link to="/report?kind=self" className="btn btn-accent btn-block btn-lg"><IconHelp />{t('requestAssistance')}</Link>
           </div>
         </div>
       </div>
-    </>
+      <div className="sticky-actions" role="region" aria-label={t('actions')}>
+        <a className="btn btn-primary" href={directionsUrl(s, city?.name)} target="_blank" rel="noreferrer"><IconRoute />{t('getDirections')}</a>
+        {phones[0]
+          ? <a className="btn btn-secondary" href={`tel:${phones[0].n}`}><IconPhone />{t('contactShelter')}</a>
+          : <a className="btn btn-secondary" href="tel:14461"><IconPhone />14461</a>}
+        <Link className="btn btn-accent" to="/report?kind=self"><IconHelp />{t('requestAssistance')}</Link>
+      </div>
+    </div>
   )
 }

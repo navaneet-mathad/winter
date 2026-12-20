@@ -60,6 +60,9 @@ def handler(event, _context):
         if route == "PATCH /reports/{id}":
             require(me, "volunteer", "gov_admin")
             return volunteer.update_report(path["id"], body, user)
+        if route == "GET /me/volunteering":
+            require(me, "volunteer", "gov_admin")
+            return my_volunteering(me)
         if route == "POST /briefing":
             require(me, "volunteer", "gov_admin")
             return volunteer.run_briefing(user, city_param(event, body))
@@ -85,6 +88,9 @@ def handler(event, _context):
         if route == "GET /gov/overview":
             require(me, "gov_admin")
             return gov_overview()
+        if route == "GET /gov/trends":
+            require(me, "gov_admin")
+            return gov_trends(event)
         if route == "GET /gov/members":
             require(me, "gov_admin")
             return list_members()
@@ -307,7 +313,7 @@ def update_shelter(me: dict, shelter_id: str, body: dict) -> dict:
     shelters_table().put_item(Item=s)
     if "occupied" in changed:
         record_history(s, changed["occupied"], capacity, "shelter_staff", ts)
-    log("shelter updated", shelterId=shelter_id, by=me["id"], fields=sorted(changed))
+    log("shelter updated", audit=True, shelterId=shelter_id, by=me["id"], fields=sorted(changed))
     return response(200, {"shelter": _admin_view(s)})
 
 
@@ -350,7 +356,7 @@ def respond_request(me: dict, report_id: str, body: dict) -> dict:
             UpdateExpression="SET shelterResponse = :a, shelterRespondedAt = :t, updatedAt = :t",
             ConditionExpression="assignedShelterId = :sid",
             ExpressionAttributeValues={":a": "accepted", ":t": ts, ":sid": sid})
-        log("request accepted by shelter", reportId=report_id, shelterId=sid, by=me["id"])
+        log("request accepted by shelter", audit=True, reportId=report_id, shelterId=sid, by=me["id"])
         return response(200, {"ok": True, "shelterResponse": "accepted"})
 
     # Declined: offer the next nearest shelter with free beds (never one that already declined).
@@ -374,7 +380,7 @@ def respond_request(me: dict, report_id: str, body: dict) -> dict:
         if exc.response["Error"]["Code"] == "ConditionalCheckFailedException":
             return error(409, "This request was already moved. Refresh.")
         raise
-    log("request declined by shelter", reportId=report_id, shelterId=sid, by=me["id"],
+    log("request declined by shelter", audit=True, reportId=report_id, shelterId=sid, by=me["id"],
         next=nxt[0]["shelterId"] if nxt else None)
     return response(200, {"ok": True, "reassignedTo": nxt[0] if nxt else None})
 
@@ -491,7 +497,7 @@ def change_member(me: dict, user_id: str, body: dict) -> dict:
     if req:
         m["roleRequest"] = req
     members_table().put_item(Item=m)
-    log("member changed", userId=user_id, action=action, role=role, by=me["id"])
+    log("member changed", audit=True, userId=user_id, action=action, role=role, by=me["id"], byEmail=me["email"])
     return response(200, {"ok": True, "roles": m["roles"], "shelterIds": m["shelterIds"]})
 
 
@@ -522,5 +528,55 @@ def create_shelter(me: dict, body: dict) -> dict:
             raise ValueError("Enter a 10-digit mobile number, or leave it empty")
         item["phone"] = phone
     shelters_table().put_item(Item={k: v for k, v in item.items() if v not in ("", None)})
-    log("shelter created", shelterId=item["shelterId"], by=me["id"])
+    log("shelter created", audit=True, shelterId=item["shelterId"], by=me["id"])
     return response(201, {"shelter": _admin_view(item)})
+
+
+# ------------------------------------------------------------------ volunteer history
+def my_volunteering(me: dict) -> dict:
+    """Rescues this volunteer accepted (last 30 days). No reporter details, no exact locations."""
+    since = iso_hours_ago(24 * 30)
+    items = scan_all(reports_table(), FilterExpression=Attr("volunteerId").eq(me["id"]) & Attr("createdAt").gte(since),
+                     ProjectionExpression="reportId, #s, city, createdAt, acceptedAt, pickedUpAt, shelteredAt, "
+                                          "assignedShelterName, urgency, kind",
+                     ExpressionAttributeNames={"#s": "status"})
+    rows = sorted(items, key=lambda r: r.get("createdAt", ""), reverse=True)
+    done = sum(1 for r in rows if r.get("status") == "at_shelter")
+    return response(200, {"rescues": rows, "summary": {"accepted": len(rows), "reachedShelter": done}})
+
+
+# ------------------------------------------------------------------ government trends
+def gov_trends(event: dict) -> dict:
+    """Per-day totals from shelter history (reported counts only) and help requests, for charts."""
+    qs = event.get("queryStringParameters") or {}
+    days = min(90, max(7, int(qs.get("days") or 30)))
+    city = qs.get("city") or ""
+    if city and city not in CITY_BY_ID:
+        raise ValueError("Unknown city")
+    since = (now() - timedelta(days=days)).date().isoformat()
+    filt = Attr("date").gte(since)
+    if city:
+        filt = filt & Attr("city").eq(city)
+    hist = scan_all(history_table(), FilterExpression=filt, ProjectionExpression="#d, occupied, #c, city",
+                    ExpressionAttributeNames={"#d": "date", "#c": "capacity"})
+    byday: dict[str, dict] = {}
+    for h in hist:
+        d = byday.setdefault(h["date"], {"date": h["date"], "occupied": 0, "capacity": 0, "shelters": 0})
+        d["occupied"] += int(h["occupied"])
+        d["capacity"] += int(h["capacity"])
+        d["shelters"] += 1
+    rfilt = Attr("createdAt").gte(iso_hours_ago(24 * days))
+    if city:
+        rfilt = rfilt & Attr("city").eq(city)
+    reps = scan_all(reports_table(), FilterExpression=rfilt, ProjectionExpression="createdAt, #s, kind",
+                    ExpressionAttributeNames={"#s": "status"})
+    rday: dict[str, dict] = {}
+    for r in reps:
+        k = r["createdAt"][:10]
+        d = rday.setdefault(k, {"date": k, "requests": 0, "reachedShelter": 0})
+        d["requests"] += 1
+        if r.get("status") == "at_shelter":
+            d["reachedShelter"] += 1
+    return response(200, {"days": days, "city": city or None,
+                          "occupancy": sorted(byday.values(), key=lambda x: x["date"]),
+                          "requests": sorted(rday.values(), key=lambda x: x["date"])})

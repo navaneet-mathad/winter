@@ -3,11 +3,11 @@ import { Link, useNavigate } from 'react-router-dom'
 import { api, inCity, timeAgo } from '../api.js'
 import { useCity } from '../city.jsx'
 import { useLang } from '../i18n.jsx'
-import { ColdWaveBanner, usePoll } from '../components/common.jsx'
+import { ColdWaveBanner, CountNote, usePoll } from '../components/common.jsx'
 import { ErrorState, fmtDate } from '../components/ui.jsx'
 import { MapLegend } from '../components/MapLegend.jsx'
 import {
-  IconArrow, IconDatabase, IconEyeOff, IconLocate, IconMic, IconPhone, IconPhoneSm, IconSearch, IconShield, IconSpark,
+  IconArrow, IconCheck, IconDatabase, IconEyeOff, IconLocate, IconMic, IconPhone, IconPhoneSm, IconSearch, IconShield, IconSpark,
 } from '../components/icons.jsx'
 
 const ShelterMap = lazy(() => import('../components/ShelterMap.jsx'))
@@ -52,7 +52,7 @@ function Hero() {
             <div className="tonight" aria-label={city.name}>
               <div><div className="n">{nf(shelters.length)}</div><div className="l">{t('tnListed')}</div></div>
               <div><div className="n">{nf(free)}</div><div className="l">{t('tnFree')}</div></div>
-              <div><div className="n">{nf(reporting.length)}</div><div className="l">{t('tnReporting')}</div></div>
+              <div><div className="n">{nf(reporting.reduce((a, x) => a + (x.occupied || 0), 0))}</div><div className="l">{t('tnOccupied')}</div></div>
             </div>
           )}
           {data && !shelters.length && <p className="small text-2" style={{ marginTop: 20 }}>{t('tnNone', { city: city.name })}</p>}
@@ -68,6 +68,7 @@ function Hero() {
         </div>
 
         <div className="hero-map">
+          {data && shelters.length > 0 && <p className="sr-only">{t('tnReporting')}: {reporting.length}</p>}
           <Suspense fallback={<div className="map-box skeleton" style={{ height: '100%' }} />}>
             <ShelterMap shelters={shelters} fallbackCenter={[city.lat, city.lng]} className="map-box" />
           </Suspense>
@@ -78,6 +79,60 @@ function Hero() {
           </div>
           <div className="map-overlay map-legend-box"><MapLegend /></div>
         </div>
+      </div>
+    </section>
+  )
+}
+
+function Nearby() {
+  const { t } = useLang()
+  const { city } = useCity()
+  const { data } = usePoll(() => api.get(inCity('/shelters', city)), 300000, [city.id])
+  const top = (data?.shelters || []).filter((s) => (s.freeBeds || 0) > 0).sort((a, b) => b.freeBeds - a.freeBeds).slice(0, 6)
+  if (!data || !top.length) return null
+  return (
+    <section className="band" style={{ paddingBottom: 0 }} aria-labelledby="near-h">
+      <div className="container">
+        <div className="band-head">
+          <div><div className="eyebrow">{city.name}</div><h2 id="near-h">{t('nearbyTitle')}</h2></div>
+          <p>{t('nearbyLead')} <Link to="/shelters?near=me" className="link-arrow">{t('nearMe')} <IconArrow /></Link></p>
+        </div>
+        <div className="nearby">
+          {top.map((s) => (
+            <Link key={s.shelterId} to={`/shelters/${s.shelterId}`}>
+              <div className="row-between" style={{ alignItems: 'flex-start', flexWrap: 'nowrap' }}>
+                <div style={{ minWidth: 0 }}>
+                  <h3>{s.name}</h3>
+                  <div className="small muted">{t(`cat_${s.category || 'general'}`)}{s.area ? ` · ${s.area}` : ''}</div>
+                </div>
+                <div className="avail ok" style={{ textAlign: 'end' }}><span className="n" style={{ color: 'var(--ok)' }}>{s.freeBeds}</span><div className="small muted">{t('freeBeds2').toLowerCase()}</div></div>
+              </div>
+              <div className="small muted" style={{ marginTop: 8 }}><CountNote s={s} withSource={false} /></div>
+            </Link>
+          ))}
+        </div>
+      </div>
+    </section>
+  )
+}
+
+function Volunteer() {
+  const { t } = useLang()
+  return (
+    <section className="band" style={{ borderBottom: '1px solid var(--rule)' }} aria-labelledby="vol-h">
+      <div className="container split-2">
+        <div>
+          <div className="eyebrow">{t('volEyebrow')}</div>
+          <h2 id="vol-h">{t('volTitle')}</h2>
+          <p className="lede">{t('volLead')}</p>
+          <div className="row" style={{ marginTop: 18 }}>
+            <Link to="/account/profile" className="btn btn-primary">{t('volCta')}</Link>
+            <Link to="/risk" className="btn btn-ghost">{t('navRisk')} <IconArrow /></Link>
+          </div>
+        </div>
+        <ul className="check-list">
+          {[1, 2, 3, 4].map((i) => <li key={i}><IconCheck /><span>{t(`vol${i}`)}</span></li>)}
+        </ul>
       </div>
     </section>
   )
@@ -160,6 +215,7 @@ export default function Landing() {
   return (
     <>
       <Hero />
+      <Nearby />
       <Figures ov={ov} />
 
       <section className="band" style={{ paddingTop: 0 }} aria-labelledby="how-h">
@@ -177,6 +233,7 @@ export default function Landing() {
       </section>
 
       <Trust ov={ov} />
+      <Volunteer />
 
       <section className="band" aria-labelledby="pr-h">
         <div className="container">

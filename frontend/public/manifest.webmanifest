@@ -1,0 +1,16 @@
+{
+  "name": "SHELTR — night shelters, verified",
+  "short_name": "SHELTR",
+  "description": "Find verified night shelters in India, check available beds, and get help for someone sleeping out in the cold.",
+  "start_url": "./#/",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#FCFCFA",
+  "theme_color": "#145C45",
+  "lang": "en-IN",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" },
+    { "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

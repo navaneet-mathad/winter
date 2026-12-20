@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { NavLink, Route, Routes } from 'react-router-dom'
 import { CircleMarker, MapContainer, Popup, TileLayer } from 'react-leaflet'
 import { api, inCity, timeAgo } from '../api.js'
-import { useCity } from '../city.jsx'
+import { distanceKm, useCity } from '../city.jsx'
 import { ColdWaveBanner, ImpactCounter, TILE_ATTR, TILE_URL, URGENCY_COLORS, UrgencyBadge, usePoll } from '../components/common.jsx'
 import { Dialog, EmptyState, ErrorState, SkeletonList, useToast } from '../components/ui.jsx'
 import QrScanner from '../components/QrScanner.jsx'
@@ -24,11 +24,13 @@ export default function Volunteer({ userId }) {
       <nav className="tabs" aria-label="Volunteer">
         <NavLink end to="/account/volunteer">Live reports</NavLink>
         <NavLink to="/account/volunteer/tonight">Tonight&apos;s plan</NavLink>
+        <NavLink to="/account/volunteer/history">My history</NavLink>
       </nav>
       <ColdWaveBanner />
       <Routes>
         <Route index element={<LiveReports userId={userId} />} />
         <Route path="tonight" element={<Tonight />} />
+        <Route path="history" element={<History />} />
       </Routes>
     </div>
   )
@@ -42,7 +44,20 @@ function LiveReports({ userId }) {
   const [checkinFor, setCheckinFor] = useState(null)
   const [busy, setBusy] = useState('')
   const toast = useToast()
-  const reports = feed.data?.reports || []
+  const [here, setHere] = useState(null)
+  const [sortBy, setSortBy] = useState('urgency')
+  const raw = feed.data?.reports || []
+  const dist = (r) => (here && r.lat != null ? distanceKm(here[0], here[1], r.lat, r.lng) : null)
+  const reports = [...raw].sort((a, b) => sortBy === 'distance' && here
+    ? (dist(a) ?? 1e9) - (dist(b) ?? 1e9)
+    : (b.urgency || 0) - (a.urgency || 0) || (b.createdAt || '').localeCompare(a.createdAt || ''))
+  function useMyLocation() {
+    if (!navigator.geolocation) { toast('Location is not available on this device', 'err'); return }
+    navigator.geolocation.getCurrentPosition(
+      (p) => { setHere([p.coords.latitude, p.coords.longitude]); setSortBy('distance') },
+      () => toast('Location permission was not given. Sorting by urgency.', 'err'),
+      { enableHighAccuracy: false, timeout: 10000, maximumAge: 120000 })
+  }
   const DONE = { accept: 'You accepted this rescue. Directions are on the card.', picked_up: 'Marked as picked up.', release: 'Released for another volunteer.' }
 
   async function act(reportId, action) {
@@ -82,6 +97,13 @@ function LiveReports({ userId }) {
         </MapContainer>
       </div>
 
+      <div className="row-between" style={{ margin: '14px 0' }}>
+        <div className="seg" role="group" aria-label="Sort requests">
+          <button type="button" aria-pressed={sortBy === 'urgency'} onClick={() => setSortBy('urgency')}>Most urgent</button>
+          <button type="button" aria-pressed={sortBy === 'distance'} onClick={() => (here ? setSortBy('distance') : useMyLocation())}>Nearest to me</button>
+        </div>
+        <span className="small muted">Your location stays on this device and is only used to sort.</span>
+      </div>
       {feed.error && <ErrorState message={feed.error} onRetry={feed.reload} />}
       {feed.loading && !feed.data && <SkeletonList n={3} />}
       {feed.data && reports.length === 0 && <EmptyState title={`No open reports in ${city.name} right now`}>New reports appear here within seconds. This page refreshes on its own.</EmptyState>}
@@ -94,7 +116,7 @@ function LiveReports({ userId }) {
               <header>
                 <UrgencyBadge value={r.urgency} />
                 <span className="status">{STATUS_LABEL[r.status]}</span>
-                <span className="muted small">{timeAgo(r.createdAt)}</span>
+                <span className="muted small">{timeAgo(r.createdAt)}{dist(r) != null ? ` · ${dist(r).toFixed(1)} km away` : ''}</span>
               </header>
               {r.photoUrl && (
                 <img src={r.photoUrl} alt="Reported person (faces blurred)" className="report-photo" loading="lazy" />
@@ -124,6 +146,12 @@ function LiveReports({ userId }) {
                 {r.assignedShelterName && <>🏠 {r.assignedShelterName} ({r.assignedShelterDistanceKm} km)</>}
                 {r.facesBlurred > 0 && <> · {r.facesBlurred} face(s) blurred</>}
               </p>
+              {mine && ['accepted', 'picked_up'].includes(r.status) && (
+                <p className="small" style={{ background: 'var(--cream)', padding: '8px 10px', borderRadius: 'var(--r)' }}>
+                  <b>Contacts:</b>{' '}
+                  <a href="tel:14461">Shelter coordinator (DUSIB) 14461</a> · <a href="tel:112">Emergency 112</a>
+                </p>
+              )}
               <div className="card-actions">
                 <a className="btn btn-ghost" target="_blank" rel="noreferrer"
                    href={`https://www.google.com/maps/dir/?api=1&destination=${r.lat},${r.lng}`}>
@@ -258,3 +286,43 @@ function Tonight() {
   )
 }
 
+
+// ---------------------------------------------------------------- history
+const OUTCOME = { at_shelter: ['Reached a shelter', 'badge-ok'], picked_up: ['With you', 'badge-info'], accepted: ['On the way', 'badge-info'], triaged: ['Released', 'badge'], open: ['Released', 'badge'] }
+
+/** Requests this volunteer accepted in the last 30 days (no locations or notes are returned). */
+function History() {
+  const h = usePoll(() => api.authGet('/me/volunteering'), 60000, [])
+  const items = h.data?.rescues || []
+  const done = items.filter((x) => x.status === 'at_shelter').length
+  return (
+    <div className="stack" style={{ marginTop: 14 }}>
+      {h.error && <ErrorState message={h.error} onRetry={h.reload} />}
+      {h.loading && !h.data && <SkeletonList n={3} />}
+      {h.data && (
+        <>
+          <div className="grid grid-3">
+            <div className="stat"><div className="stat-num">{items.length}</div><div className="stat-label">Requests accepted</div><div className="stat-note">last 30 days</div></div>
+            <div className="stat"><div className="stat-num" style={{ color: 'var(--ok)' }}>{done}</div><div className="stat-label">Reached a shelter</div></div>
+            <div className="stat"><div className="stat-num">{items.length - done}</div><div className="stat-label">Still open or released</div></div>
+          </div>
+          {!items.length && <EmptyState title="No volunteering yet">Requests you accept from Live reports will be listed here.</EmptyState>}
+          <ul className="history-list">
+            {items.map((x) => {
+              const [label, cls] = OUTCOME[x.status] || [x.status, 'badge']
+              return (
+                <li key={x.reportId} className="row-between">
+                  <div>
+                    <b>{x.assignedShelterName || 'Shelter not assigned'}</b>
+                    <div className="small muted">{x.city ? `${x.city} · ` : ''}Accepted {timeAgo(x.acceptedAt || x.createdAt)}{x.urgency ? ` · urgency ${x.urgency}/5` : ''}</div>
+                  </div>
+                  <span className={`badge ${cls}`}>{label}</span>
+                </li>
+              )
+            })}
+          </ul>
+        </>
+      )}
+    </div>
+  )
+}

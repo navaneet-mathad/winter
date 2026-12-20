@@ -1,11 +1,11 @@
-import { lazy, Suspense, useEffect, useRef } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { HashRouter, Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { CityPicker, CityProvider } from './city.jsx'
 import { LangProvider, LanguagePicker, useLang } from './i18n.jsx'
 import { ThemeProvider, useTheme } from './theme.jsx'
 import { AuthProvider, useAuth } from './auth.jsx'
 import { ConfirmProvider, Skeleton, ToastProvider } from './components/ui.jsx'
-import { IconBed, IconHelp, IconHome, IconMoon, IconSun, IconUser } from './components/icons.jsx'
+import { IconBed, IconHelp, IconHome, IconMap, IconMoon, IconSun, IconUser } from './components/icons.jsx'
 import Landing from './pages/Landing.jsx'
 
 // Every other page loads on demand (smaller first download on slow phones).
@@ -67,9 +67,25 @@ function TabBar() {
       <NavLink end to="/"><IconHome />{t('navHome')}</NavLink>
       <NavLink to="/shelters"><IconBed />{t('navFind')}</NavLink>
       <NavLink to="/report" className="tab-help"><IconHelp />{t('navGetHelp')}</NavLink>
-      <NavLink to="/account"><IconUser />{status === 'signedIn' ? t('navDashboard') : t('navSignIn')}</NavLink>
+      <NavLink to="/risk"><IconMap />{t('navRiskShort')}</NavLink>
+      <NavLink to="/account"><IconUser />{status === 'signedIn' ? t('navProfile') : t('navSignIn')}</NavLink>
     </nav>
   )
+}
+
+/** Shown when the phone is offline: saved data stays visible, always with its date. */
+function OfflineBar() {
+  const { t } = useLang()
+  const [online, setOnline] = useState(navigator.onLine)
+  useEffect(() => {
+    const on = () => setOnline(true)
+    const off = () => setOnline(false)
+    window.addEventListener('online', on)
+    window.addEventListener('offline', off)
+    return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off) }
+  }, [])
+  if (online) return null
+  return <div className="offline-bar" role="status"><div className="container"><b>●</b>{t('offlineNote')}</div></div>
 }
 
 function Footer() {
@@ -138,10 +154,13 @@ function Fallback() {
 
 function Shell() {
   const { t } = useLang()
+  const { pathname } = useLocation()
+  const fullMap = pathname === '/shelters'
   return (
     <>
       <a href="#main" className="skip-link" onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus() }}>{t('skip')}</a>
       <Header />
+      <OfflineBar />
       <main id="main" tabIndex={-1} style={{ outline: 'none' }}>
         <Suspense fallback={<Fallback />}>
           <Routes>
@@ -157,7 +176,7 @@ function Shell() {
           </Routes>
         </Suspense>
       </main>
-      <Footer />
+      {!fullMap && <Footer />}
       <TabBar />
     </>
   )
